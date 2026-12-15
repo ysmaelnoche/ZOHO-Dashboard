@@ -10,6 +10,71 @@ const lead = (id, changes = {}) => ({
   attention: false, reason: null, source: null, ...changes,
 });
 
+test('Escalation client rejects malformed confirmation and send receipts', async () => {
+  const { createEscalationClient } = await import('../app/js/data/escalation.js');
+  const postResult = output => async () => ({ status: 200, data: { code: 'success', details: { output } } });
+  const request = { operation: 'preview', audience: 'dealer', dealerIds: ['201'], includeUpcoming: false };
+  const malformed = await createEscalationClient(postResult({
+    code: 'preview', confirmation: 'a'.repeat(64), skipped: 0, pilot: true, recipients: [null],
+  }))(request);
+  assert.equal(malformed.code, 'error');
+  const incomplete = await createEscalationClient(postResult({
+    code: 'complete', skipped: 0, results: [{ name: 'Dealer', leads: 2, status: 'accepted', reference: 'invalid-id' }],
+  }))({ ...request, operation: 'send' });
+  assert.match(incomplete.message, /Check the request log/);
+});
+
+test('Escalation client accepts the Deluge string output inside the function response', async () => {
+  const { createEscalationClient } = await import('../app/js/data/escalation.js');
+  const preview = {
+    code: 'preview', confirmation: 'a'.repeat(64), skipped: 0, pilot: true,
+    recipients: [{ name: 'Fixture Dealer Desk', email: 'dealer@example.test', leads: 2,
+      dealers: ['Fixture Dealer Desk'], missingOutcomes: 1, pastDue: 1 }],
+  };
+  const receipt = { code: 'complete', skipped: 0,
+    results: [{ name: 'Fixture Dealer Desk', leads: 2, status: 'duplicate', reference: '301' }] };
+  const execute = createEscalationClient(async (path, request) => {
+    assert.equal(path, '/crm/v8/functions/ph_dealer_escalation/actions/execute?auth_type=oauth');
+    const output = JSON.stringify(request.operation === 'preview' ? preview : receipt);
+    return { status: 200, data: { code: 'success', details: { output, output_type: 'string' } } };
+  });
+  const request = { audience: 'dealer', dealerIds: ['201'], includeUpcoming: true };
+  assert.deepEqual(await execute({ ...request, operation: 'preview' }), preview);
+  assert.deepEqual(await execute({ ...request, operation: 'send', confirmation: preview.confirmation }), receipt);
+});
+
+test('Dealer requests separate missing outcomes from follow-ups and use the right Manila deadlines', async () => {
+  const { planDealerFollowUps } = await import('../app/js/data/dealer-follow-up.js');
+  const { liveSettings } = await import('../app/js/live-settings.js');
+  const leads = [
+    lead(1, { nextDue: at('28T11:00:00') }),
+    lead(2, { firstUpdate: at('26T11:00:00'), nextDue: at('27T13:00:00') }),
+    lead(3, { outcome: 'Contacted - Follow-up Needed', nextDue: at('28T10:00:00') }),
+    lead(4, { outcome: 'Contacted - Interested' }),
+    lead(5, { outcome: 'No Answer' }),
+    lead(6, { workflow: 'Closed' }),
+    lead(7, { workflow: 'Central Review' }),
+    lead(8, { enabled: false }),
+    lead(9, { attention: true, reason: 'Sale Verification' }),
+    lead(10, { dealer: null }),
+    lead(11, { firstUpdate: at('26T11:00:00') }),
+    lead(12, { outcome: 'Contacted - Follow-up Needed', nextDue: Date.parse('2026-11-27T17:00:00Z') }),
+    lead(13, { created: at('28T09:00:00') }),
+    lead(3, { outcome: 'Contacted - Follow-up Needed', nextDue: at('28T10:00:00') }),
+  ];
+  const [dealer, other] = planDealerFollowUps({ leads, policy: liveSettings.policy, asOf: now });
+  assert.equal(other, undefined);
+  const records = dealer.items.map(item => [item.lead.id, item.action, item.timing, item.deadline]);
+  assert.deepEqual(records, [
+    ['1', 'first-outcome', 'overdue', at('26T08:00:00')],
+    ['2', 'record-outcome', 'today', at('27T13:00:00')],
+    ['4', 'follow-up', 'no-date', null],
+    ['11', 'record-outcome', 'no-date', null],
+    ['12', 'follow-up', 'upcoming', Date.parse('2026-11-27T17:00:00Z')],
+    ['3', 'follow-up', 'upcoming', at('28T10:00:00')],
+  ]);
+});
+
 test('Central CRM counts reconcile and keep operational stage separate from sales progression', async () => {
   const { summarize, manilaDay } = await import('../app/js/data/dashboard.js');
   const { liveSettings } = await import('../app/js/live-settings.js');
@@ -100,27 +165,63 @@ test('Executive counts reconcile by lead ID and dealer contact across Manila rep
   const report = summarizeExecutive([...rows, rows[0]], policy, now, 1);
   const daily = summarize(scoped, policy, now, 1);
   assert.deepEqual(report.totals, {
-    leads: 8, assigned: 7, firstUpdates: 2, openUnassigned: 1, opportunities: daily.metrics.opportunities,
-    followUps: 2, overdueFollowUps: 1, missingNextAction: 1,
+    leads: 2, assigned: 1, firstUpdates: 1, openUnassigned: 1, opportunities: 1,
+    followUps: 1, overdueFollowUps: 1, missingNextAction: 0,
   });
   assert.equal(report.activity.current.created, 2);
   assert.equal(report.activity.previous.created, 1);
-  assert.equal(report.activity.current.updates, 2);
+  assert.equal(report.activity.current.updates, 1);
   assert.equal(report.activity.previous.updates, 0);
   assert.deepEqual(report.sources.map(({ source, current, previous }) => [source, current, previous]), [['Web', 2, 0], [null, 0, 1]]);
-  assert.deepEqual(report.dealers.map(row => [row.contact.id, row.all.assigned, row.period.assigned, row.all.activity, row.all.sold]), [
-    ['201', 5, 1, 1, 0], ['202', 2, 0, 1, 1],
+  assert.deepEqual(report.dealers.map(({ contact, counts }) => [contact.id, counts.assigned, counts.activity, counts.sold]), [
+    ['201', 1, 1, 0],
   ]);
-  assert.equal(report.dealers.reduce((count, row) => count + row.all.awaiting, 0), daily.metrics.awaitingFirst);
+  assert.deepEqual(report.cohort.map(row => row.lead.id), ['1', '4']);
+  assert.deepEqual(report.previousCohort.map(row => row.lead.id), ['2']);
   const count = rows => rows.reduce((total, row) => total + row.count, 0);
   assert.equal(count(report.salesStages), report.totals.leads);
   assert.equal(count(report.workflowStages), report.totals.leads);
-  assert.equal(report.salesStages.find(row => row.label === 'Sold').count, 1);
-  assert.equal(report.workflowStages.find(row => row.label === 'Not recorded or unrecognized').count, 1);
+  assert.equal(report.salesStages.find(row => row.label === 'Sold').count, 0);
+  assert.equal(count(report.outcomes), report.totals.assigned);
   const monthly = summarizeExecutive(scoped, policy, now, 30);
+  assert.equal(monthly.totals.opportunities, daily.metrics.opportunities);
+  assert.equal(monthly.dealers.reduce((count, row) => count + row.counts.awaiting, 0), daily.metrics.awaitingFirst);
+  assert.equal(monthly.salesStages.find(row => row.label === 'Sold').count, 1);
+  assert.equal(monthly.workflowStages.find(row => row.label === 'Not recorded or unrecognized').count, 1);
   assert.equal(monthly.activity.buckets.length, 5);
   assert.equal(monthly.activity.buckets.reduce((total, bucket) => total + bucket.created, 0), 8);
   assert.deepEqual(summarizeExecutive([], policy, now, 7).dealers, []);
+});
+
+test('Executive date windows count first updates within the corresponding Manila intake cohort', async () => {
+  const { executiveWindow, summarizeExecutive } = await import('../app/js/data/executive.js');
+  const { liveSettings: { policy } } = await import('../app/js/live-settings.js');
+  const window = executiveWindow(now, 'range', '2026-11-27', '2026-11-27');
+  assert.equal(window.start, at('27T00:00:00'));
+  assert.equal(window.end, now);
+  assert.equal(window.comparison.end, at('26T11:00:00'));
+  assert.equal(executiveWindow(now, 'range', '2026-11-28', '2026-11-29'), null);
+  assert.equal(executiveWindow(now, 'month', '2026-10').end, Date.parse('2026-11-01T00:00:00+08:00') - 1);
+  const rows = [
+    lead(1, { created: at('27T09:00:00'), priority: 'Hot', dealer: null }),
+    lead(2, { created: at('27T10:00:00'), priority: null, outcome: 'No Answer' }),
+    lead(3, { created: at('24T10:00:00'), priority: 'Warm', firstUpdate: at('27T08:00:00') }),
+    lead(4, { created: at('27T10:00:00'), priority: 'Cold', workflow: 'Closed', outcome: 'Sale Reported' }),
+    lead(5, { created: at('26T09:00:00'), firstUpdate: at('26T10:00:00') }),
+  ];
+  const report = summarizeExecutive(rows, policy, now, window);
+  assert.equal(report.totals.leads, 3);
+  assert.equal(report.activity.current.updates, 0);
+  assert.equal(report.activity.previous.updates, 1);
+  assert.deepEqual(report.cohort.filter(row => row.hotNeedsAction).map(row => row.lead.id), ['1']);
+  assert.equal(report.outcomes.find(row => row.label === 'Sale Reported').count, 1);
+  assert.deepEqual(report.priorities.filter(row => row.count).map(row => [row.label, row.count]), [['Hot', 1], ['Unrated', 1]]);
+  const allTime = summarizeExecutive(rows, policy, now, executiveWindow(now, 'all', '', '', rows));
+  assert.equal(allTime.totals.leads, 5);
+  assert.equal(allTime.activity.current.updates, 2);
+  assert.equal(allTime.activity.previous, undefined);
+  assert.equal(allTime.activity.start, at('24T00:00:00'));
+  assert.equal(allTime.dealers.reduce((sum, row) => sum + row.counts.assigned, 0), allTime.totals.assigned);
 });
 
 test('Assignment share keeps the five largest contacts and reconciles the remainder', async () => {
@@ -131,6 +232,52 @@ test('Assignment share keeps the five largest contacts and reconciles the remain
   assert.deepEqual(slices.map(row => row.count), [7, 6, 5, 4, 3, 3]);
   assert.equal(slices.at(-1).label, 'Other contacts (2)');
   assert.deepEqual(summarizeAssignments([]), { total: 0, slices: [] });
+});
+
+test('Executive Excel workbook reconciles filtered totals and contains only aggregates', async () => {
+  const { readFileSync } = require('node:fs');
+  const { ValueType, Workbook } = require('exceljs');
+  const { summarizeExecutive, executiveWindow } = await import('../app/js/data/executive.js');
+  const { mockAdapter } = await import('../app/js/data/mock.js');
+  const { buildExecutiveWorkbook, executiveWorkbookName } = await import('../app/js/report/executive-workbook.js');
+  const { leads, policy, asOf } = await mockAdapter.load();
+  const window = executiveWindow(asOf, 'range', '2025-07-26', '2025-07-27');
+  const report = summarizeExecutive(leads.filter(lead => lead.source === 'Demo web'), policy, asOf, window);
+  const logo = readFileSync(require('node:path').resolve(__dirname, '../docs/tvs logo.png'));
+  const workbook = new Workbook();
+  buildExecutiveWorkbook(workbook, report, 'Demo web', true, 'data:image/png;base64,' + logo.toString('base64'));
+  const saved = new Workbook();
+  await saved.xlsx.load(await workbook.xlsx.writeBuffer());
+  assert.deepEqual(saved.worksheets.map(sheet => sheet.name), ['Executive summary', 'Dealer performance', 'Lead breakdowns']);
+  const summary = saved.getWorksheet('Executive summary');
+  assert.equal(summary.getImages().length, 1);
+  const image = saved.getImage(summary.getImages()[0].imageId);
+  assert.equal(image.extension, 'png');
+  assert.deepEqual(image.buffer, logo);
+  assert.equal(summary.getCell('A2').value, 'Executive Lead Report');
+  assert.equal(summary.getCell('A2').fill.fgColor.argb, 'FF142B4A');
+  assert.equal(summary.getCell('A2').font.color.argb, 'FFFFFFFF');
+  assert.equal(summary.getCell('A9').font.color.argb, 'FF000000');
+  assert.match(summary.getCell('B5').text, /DEMO DATA/);
+  assert.match(summary.getCell('B3').text, /Jul 26, 2025 to Jul 27, 2025/);
+  assert.equal(summary.getCell('B4').value, 'Demo web');
+  const metrics = Object.fromEntries(summary.getRows(9, 13).map(row => [row.getCell(1).value, row.getCell(2).value]));
+  assert.equal(metrics['Total leads'], 1);
+  assert.equal(metrics['First update in period'], 1);
+  assert.equal(metrics['Overdue follow-ups'], 0);
+  const dealers = saved.getWorksheet('Dealer performance');
+  assert.equal(dealers.getCell('A6').value, 'Demo Metro desk');
+  assert.equal(dealers.getCell('B6').value, report.totals.assigned);
+  assert.equal(dealers.getCell('A7').value, 'Total assigned leads');
+  const breakdown = saved.getWorksheet('Lead breakdowns');
+  assert.equal(breakdown.getCell('A6').value, 'Lead source');
+  assert.equal(breakdown.getCell('B6').value, 'Demo web');
+  assert.equal(breakdown.getCell('C6').value, 1);
+  saved.eachSheet(sheet => sheet.eachRow(row => row.eachCell(cell => {
+    assert.doesNotMatch(cell.text, /Sample Lead|PH-DEMO-|prior period/i);
+    assert.notEqual(cell.type, ValueType.Formula);
+  })));
+  assert.equal(executiveWorkbookName(report, true), 'TVS-PH-DEMO-Executive-Report_2025-07-26_to_2025-07-27.xlsx');
 });
 
 test('REST v8 uses the approved view, explicit fields and a ZRC page token without overriding view sort', async () => {

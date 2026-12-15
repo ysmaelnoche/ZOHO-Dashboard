@@ -23,6 +23,8 @@ const requiredFields = [
   'PH_Workflow_Enabled', 'PH_Last_Dealer_Follow_up_At', 'PH_Attention_Required', 'PH_Attention_Reason',
 ] as const;
 const requestedFields = [...requiredFields, 'Full_Name'].join(',');
+const has = (record: JsonObject, key: string) => Object.prototype.hasOwnProperty.call(record, key);
+interface ReadOptions { priority?: boolean; dispatch?: 'dealer' | 'manager'; maxPages?: number }
 
 function object(value: unknown): JsonObject | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as JsonObject : null;
@@ -69,6 +71,9 @@ function decode(record: JsonObject): Lead {
     id: asId(record.id), name: typeof record.Full_Name === 'string' ? record.Full_Name.trim() || null : null,
     created, dealer: dealer(record.Assigned_PH_Dealer_Contact),
     workflow: text(record.PH_Workflow_Stage), stage: text(record.Lead_Stage), outcome: text(record.PH_Latest_Dealer_Outcome),
+    priority: has(record, 'Lead_Priority') ? text(record.Lead_Priority) : undefined,
+    dealerEmail: has(record, 'PH_Dealer_Email') ? text(record.PH_Dealer_Email) : undefined,
+    areaSalesManager: has(record, 'PH_Area_Sales_Manager') ? dealer(record.PH_Area_Sales_Manager) : undefined,
     nextDue: date(record.Next_Action_Due), firstUpdate: date(record.First_Dealer_Update_At),
     firstDue: date(record.PH_First_Contact_SLA_Due), enabled: checkbox(record.PH_Workflow_Enabled),
     lastFollowUp: date(record.PH_Last_Dealer_Follow_up_At), attention: checkbox(record.PH_Attention_Required),
@@ -123,7 +128,7 @@ async function readPage(get: GetLeads, params: LeadsParams) {
   }
   const records = result.data.map(value => {
     const record = object(value);
-    if (!record || requiredFields.some(key => !Object.hasOwn(record, key))) {
+    if (!record || requiredFields.some(key => !has(record, key))) {
       throw new Error('CRM omitted a requested field. Check field visibility and the approved mapping.');
     }
     return record;
@@ -132,9 +137,13 @@ async function readPage(get: GetLeads, params: LeadsParams) {
   return { records, more: info.more_records, nextToken: typeof token === 'string' && token.trim() ? token : undefined };
 }
 
-export function createZohoAdapter(get: GetLeads, config: LiveConfig): DashboardAdapter {
+export function createZohoAdapter(get: GetLeads, config: LiveConfig, options: ReadOptions = {}): DashboardAdapter {
   if (!idPattern.test(config.viewId)) throw new Error('A verified Philippine Leads custom view ID is required.');
-  const params = { cvid: config.viewId, fields: requestedFields, per_page: pageSize };
+  const fields = options.dispatch
+    ? requiredFields.join(',') + (options.dispatch === 'dealer' ? ',PH_Dealer_Email' : ',PH_Area_Sales_Manager')
+    : requestedFields + (options.priority ? ',Lead_Priority' : '');
+  const pageLimit = Math.min(options.maxPages ?? maxPages, maxPages);
+  const params = { cvid: config.viewId, fields, per_page: pageSize };
   return {
     async load() {
       const asOf = Date.now();
@@ -142,7 +151,7 @@ export function createZohoAdapter(get: GetLeads, config: LiveConfig): DashboardA
       const seenIds = new Set<string>();
       const seenTokens = new Set<string>();
       let pageToken: string | undefined;
-      for (let page = 1; page <= maxPages; page++) {
+      for (let page = 1; page <= pageLimit; page++) {
         try {
           const { records, more, nextToken } = await readPage(get, pageToken ? { ...params, page_token: pageToken } : { ...params });
           if (!records.length && (more || pageToken)) {
@@ -156,7 +165,7 @@ export function createZohoAdapter(get: GetLeads, config: LiveConfig): DashboardA
           }
           if (!more) return { leads, policy: config.policy, asOf };
           if (!nextToken || seenTokens.has(nextToken)) throw new Error('CRM pagination token is missing or repeated.');
-          if (page === maxPages) throw new Error('CRM pagination reached the record limit.');
+          if (page === pageLimit) throw new Error('CRM pagination reached the record limit.');
           seenTokens.add(nextToken);
           pageToken = nextToken;
         } catch (error) {

@@ -23,8 +23,10 @@ export class AssignmentMix {
     });
   }
 
-  render(assignments: Parameters<typeof summarizeAssignments>[0]) {
-    const { total, slices } = summarizeAssignments(assignments);
+  render(assignments: readonly { label: string; count: number; id: string }[],
+    register: (label: string, contacts: ReadonlySet<string>) => string) {
+    const ranked = assignments.slice().sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    const { total, slices } = summarizeAssignments(ranked);
     this.total = total;
     this.panel.hidden = total === 0;
     if (!total) {
@@ -36,9 +38,11 @@ export class AssignmentMix {
     }
     byId('assignment-total').textContent = countFormat.format(total);
     byId('assignment-legend').innerHTML = slices.map(({ label, count }, index) =>
-      '<li><span class="assignment-dot" aria-hidden="true" style="--slice:' + colors[index] + '"></span>' +
+      '<li><button type="button" data-exec-drill="' +
+      escape(register(label, new Set((index === 5 ? ranked.slice(5) : [ranked[index]]).map(row => row.id)))) +
+      '"><span class="assignment-dot" aria-hidden="true" style="--slice:' + colors[index] + '"></span>' +
       '<span class="assignment-name">' + escape(label) + '</span><strong>' + countFormat.format(count) +
-      '</strong><span class="assignment-share">' + percentFormat.format(count / total) + '</span></li>').join('');
+      '</strong><span class="assignment-share">' + percentFormat.format(count / total) + '</span></button></li>').join('');
 
     const WidgetChart = (window as Window & { Chart?: typeof Chart }).Chart;
     const context = WidgetChart && this.canvas.getContext('2d');
@@ -64,6 +68,9 @@ export class AssignmentMix {
       }] },
       options: {
         cutout: '75%', responsive: true, maintainAspectRatio: false, animation: animation(),
+        onClick: (_event, elements) => {
+          if (elements[0]) byId('assignment-legend').querySelectorAll('button')[elements[0].index]?.click();
+        },
         plugins: {
           legend: { display: false },
           tooltip: { callbacks: { label: item => ' ' + countFormat.format(item.parsed) +

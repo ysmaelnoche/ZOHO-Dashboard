@@ -10,6 +10,7 @@ export const phPicklists = {
   leadStage: ['Prospect', 'Sales follow-up', 'Opportunity', 'Sold', 'Not Sold', 'Lost'],
   workflowStage: ['New', 'Central Review', 'With Dealer', 'Closed'],
   dealerOutcome: ['No Answer', 'Contacted - Interested', 'Contacted - Follow-up Needed', 'Not Interested', 'Invalid Contact', 'Need Assistance', 'Sale Reported'],
+  leadPriority: ['Hot', 'Warm', 'Cold'],
   attentionReason: ['First Contact Overdue', 'Follow-up Overdue', 'Assistance Needed', 'Invalid Contact', 'Sale Verification'],
 } as const;
 

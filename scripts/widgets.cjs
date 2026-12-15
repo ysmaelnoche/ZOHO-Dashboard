@@ -5,8 +5,15 @@ const { basename, dirname, join, resolve } = require('node:path');
 
 const project = resolve(__dirname, '..');
 const editions = {
-  daily: { name: 'TVS-PH-Daily-Operations', modules: ['js/data/dashboard.js', 'js/ui/dashboard.js'] },
-  executive: { name: 'TVS-PH-Executive-Overview', modules: ['js/data/executive.js', 'js/ui/executive.js', 'js/ui/assignment-mix.js'] },
+  daily: { name: 'TVS-PH-Daily-Operations', modules: [
+    'js/data/dashboard.js', 'js/ui/dashboard.js', 'js/data/dealer-follow-up.js', 'js/ui/dealer-follow-up.js',
+    'js/data/dealer-follow-up-email.js', 'js/data/escalation.js',
+  ] },
+  executive: { name: 'TVS-PH-Executive-Overview', modules: [
+    'js/data/executive.js', 'js/ui/executive.js', 'js/ui/executive-detail.js', 'js/ui/assignment-mix.js',
+    'js/ui/executive-export.js', 'js/report/executive-workbook.js',
+    'assets/exceljs.js', 'assets/exceljs-license.txt', 'assets/tvs-report-logo.png',
+  ] },
 };
 const sharedAssets = [
   'styles/dashboard.css', 'styles/executive.css',

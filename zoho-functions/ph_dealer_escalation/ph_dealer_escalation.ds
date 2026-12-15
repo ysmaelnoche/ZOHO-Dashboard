@@ -1,0 +1,568 @@
+string standalone.ph_dealer_escalation(string crmAPIRequest)
+{
+	stage = "reading the request";
+	try
+	{
+		orgId = "60066505135";
+		caller = crmAPIRequest.get("user_info");
+		if(crmAPIRequest.get("method") != "POST" || ifnull(crmAPIRequest.get("auth_type"),"").toLowerCase() != "oauth" || caller == null || caller.get("org_info") == null || ifnull(caller.get("org_info").get("id"),"").toString() != orgId)
+		{
+			result = {"code":"denied","message":"This request is outside the approved Zoho environment."};
+			return result.toString();
+		}
+		callerId = ifnull(caller.get("id"),"").toString();
+		idPattern = "[1-9][0-9]{0,24}";
+		if(!callerId.matches(idPattern))
+		{
+			result = {"code":"denied","message":"Zoho did not identify the signed-in CRM user."};
+			return result.toString();
+		}
+		request = crmAPIRequest.get("body").toString().toMap();
+		operation = request.get("operation");
+		audience = request.get("audience");
+		selected = request.get("dealerIds");
+		includeUpcoming = request.get("includeUpcoming");
+		if((operation != "preview" && operation != "send") || (audience != "dealer" && audience != "manager") || selected == null || selected.size() != 1 || (includeUpcoming != true && includeUpcoming != false))
+		{
+			result = {"code":"invalid","message":"Select one test dealer for the Deluge pilot."};
+			return result.toString();
+		}
+		dealerId = selected.get(0);
+		stage = "reading pilot settings";
+		config = ifnull(zoho.crm.getOrgVariable("PH_Dealer_Escalation_Settings"),"{}").toString().toMap();
+		if(config.get("mode") != "pilot")
+		{
+			result = {"code":"disabled","message":"The Deluge function requires test-only pilot mode."};
+			return result.toString();
+		}
+		if(!ifnull(config.get("operatorIds"),List()).contains(callerId))
+		{
+			result = {"code":"denied","message":"You are not on the pilot operator list."};
+			return result.toString();
+		}
+		if(!dealerId.matches(idPattern) || !ifnull(config.get("testDealerIds"),List()).contains(dealerId))
+		{
+			result = {"code":"denied","message":"Select the configured test dealer to continue."};
+			return result.toString();
+		}
+		if(operation == "send" && config.get("allowPilotSend") != true)
+		{
+			result = {"code":"disabled","message":"Pilot sends are off. You can still check recipients."};
+			return result.toString();
+		}
+		sender = ifnull(config.get("sender"),"").trim();
+		replyTo = ifnull(config.get("replyTo"),sender).trim();
+		inboxKey = "testDealerInbox";
+		recipientField = "PH_Dealer_Email";
+		if(audience == "manager")
+		{
+			inboxKey = "testManagerInbox";
+			recipientField = "PH_Area_Sales_Manager";
+		}
+		inbox = ifnull(config.get(inboxKey),"").trim().toLowerCase();
+		emailPattern = "[A-Za-z0-9_.+%-]+@[A-Za-z0-9.-]+[.][A-Za-z0-9-]+";
+		auditModule = "PH_Dealer_Escalations";
+		if(config.get("auditModule") != auditModule || !sender.matches(emailPattern) || !replyTo.matches(emailPattern) || !inbox.matches(emailPattern))
+		{
+			result = {"code":"setup","message":"Verify the request log, sender, reply-to address and test inbox."};
+			return result.toString();
+		}
+
+		managerTarget = config.get("managerTarget");
+		if(audience == "manager")
+		{
+			stage = "checking the manager lookup";
+			actualTarget = "";
+			managerFieldQuery = {"module":"Leads"};
+			managerFieldResponse = invokeapi
+			[
+				service :zohocrm
+				path :"/crm/v8/settings/fields"
+				type :GET
+				parameters :managerFieldQuery
+				user :LOGINUSER
+				response-format :COLLECTION
+			];
+			managerFields = ifnull(managerFieldResponse.get("fields"),List());
+			for each field in managerFields
+			{
+				if(field.get("api_name") == recipientField)
+				{
+					if(field.get("data_type") == "userlookup")
+					{
+						actualTarget = "Users";
+					}
+					else if(field.get("data_type") == "lookup" && field.get("lookup") != null && field.get("lookup").get("module") != null)
+					{
+						actualTarget = field.get("lookup").get("module").get("api_name");
+					}
+				}
+			}
+			if((managerTarget != "Users" && managerTarget != "Contacts") || actualTarget != managerTarget)
+			{
+				result = {"code":"manager-setup","message":"Check where PH Area Sales Manager points and whether your user can read the field metadata."};
+				return result.toString();
+			}
+		}
+
+		stage = "reading the approved PH Leads view";
+		now = zoho.currenttime;
+		today = now.toString("yyyy-MM-dd","Asia/Manila");
+		fieldNames = "Created_Time,Assigned_PH_Dealer_Contact,PH_Workflow_Stage,PH_Workflow_Enabled,PH_Latest_Dealer_Outcome,First_Dealer_Update_At,PH_Last_Dealer_Follow_up_At,PH_First_Contact_SLA_Due,Next_Action_Due,PH_Attention_Required,PH_Attention_Reason," + recipientField;
+		fields = fieldNames.toList(",");
+		query = {"cvid":"1234527000030478107","fields":fieldNames,"per_page":200};
+		leadIds = Map();
+		pageTokens = List();
+		work = Map();
+		finished = false;
+		pages = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20};
+		for each pageNumber in pages
+		{
+			page = invokeapi
+			[
+				service :zohocrm
+				path :"/crm/v8/Leads"
+				type :GET
+				parameters :query
+				user :LOGINUSER
+				response-format :DEFAULT
+			];
+			if(page.status == 204 && pageNumber == 1)
+			{
+				finished = true;
+				break;
+			}
+			rows = page.get("data");
+			paging = page.get("info");
+			if(page.status != 200 || rows == null || rows.isEmpty() || paging == null || paging.get("count") != rows.size() || rows.size() > 200 || (paging.get("more_records") != true && paging.get("more_records") != false))
+			{
+				result = {"code":"read-error","message":"Zoho did not return a complete page from PH - Central CRM Leads."};
+				return result.toString();
+			}
+			for each lead in rows
+			{
+				leadId = ifnull(lead.get("id"),"").toString();
+				if(!leadId.matches(idPattern) || leadIds.containKey(leadId))
+				{
+					result = {"code":"read-error","message":"Zoho returned an invalid or duplicate lead while paging. Check recipients again."};
+					return result.toString();
+				}
+				leadIds.put(leadId,true);
+				if(!lead.containKey("Assigned_PH_Dealer_Contact"))
+				{
+					result = {"code":"fields","message":"Zoho omitted the assigned dealer field. Check field access."};
+					return result.toString();
+				}
+				dealer = lead.get("Assigned_PH_Dealer_Contact");
+				if(dealer != null && dealer.get("id") == dealerId)
+				{
+					for each apiName in fields
+					{
+						if(!lead.containKey(apiName))
+						{
+							result = {"code":"fields","message":"Zoho omitted a field needed to check the test dealer's leads."};
+							return result.toString();
+						}
+					}
+					work.put(leadId,lead);
+				}
+			}
+			if(paging.get("more_records") == false)
+			{
+				finished = true;
+				break;
+			}
+			token = ifnull(paging.get("next_page_token"),"");
+			if(token == "" || pageTokens.contains(token))
+			{
+				result = {"code":"read-error","message":"Zoho omitted or repeated the page token. No dispatch was attempted."};
+				return result.toString();
+			}
+			pageTokens.add(token);
+			query.put("page_token",token);
+		}
+		if(!finished)
+		{
+			result = {"code":"batch-limit","message":"The Deluge pilot could not load the entire approved view within its page limit."};
+			return result.toString();
+		}
+
+		stage = "checking deadlines and recipients";
+		snapshot = List();
+		missing = 0;
+		pastDue = 0;
+		dueToday = 0;
+		noDate = 0;
+		upcomingDays = Map();
+		managerEmails = Map();
+		dealerName = "";
+		recipientName = "";
+		leadKeys = work.keys().sort(true);
+		for each leadId in leadKeys
+		{
+			lead = work.get(leadId);
+			outcome = ifnull(lead.get("PH_Latest_Dealer_Outcome"),"").trim();
+			enabled = lead.get("PH_Workflow_Enabled");
+			attention = lead.get("PH_Attention_Required");
+			if((enabled != true && enabled != false) || (attention != true && attention != false))
+			{
+				result = {"code":"fields","message":"Zoho did not return the workflow and attention checkboxes for a test lead."};
+				return result.toString();
+			}
+			if(enabled != true || lead.get("PH_Workflow_Stage") != "With Dealer" || (attention == true && lead.get("PH_Attention_Reason") == "Sale Verification") || (outcome != "" && outcome != "Contacted - Interested" && outcome != "Contacted - Follow-up Needed"))
+			{
+				continue;
+			}
+			// Normalize the explicit CRM offset before comparing time in Manila.
+			times = Map();
+			dateFields = {"Created_Time","First_Dealer_Update_At","PH_Last_Dealer_Follow_up_At","PH_First_Contact_SLA_Due","Next_Action_Due"};
+			for each dateField in dateFields
+			{
+				value = lead.get(dateField);
+				if(value != null)
+				{
+					if(!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})"))
+					{
+						result = {"code":"deadline","message":"Zoho returned an unexpected timestamp for " + dateField + "."};
+						return result.toString();
+					}
+					localTime = value.subString(0,10) + " " + value.subString(11,19);
+					instant = localTime.toTime("yyyy-MM-dd HH:mm:ss","GMT");
+					if(value.length() == 25)
+					{
+						offset = value.subString(20,22).toLong() * 60 + value.subString(23,25).toLong();
+						if(value.subString(19,20) == "+")
+						{
+							offset = 0 - offset;
+						}
+						instant = instant.addMinutes(offset);
+					}
+					times.put(dateField,instant);
+				}
+			}
+			created = times.get("Created_Time");
+			if(created == null)
+			{
+				result = {"code":"deadline","message":"Zoho omitted a creation timestamp for a test lead."};
+				return result.toString();
+			}
+			if(created > now)
+			{
+				continue;
+			}
+			action = "first-outcome";
+			deadline = times.get("PH_First_Contact_SLA_Due");
+			firstUpdate = times.get("First_Dealer_Update_At");
+			lastUpdate = times.get("PH_Last_Dealer_Follow_up_At");
+			if(outcome != "")
+			{
+				action = "follow-up";
+				deadline = times.get("Next_Action_Due");
+			}
+			else if((firstUpdate != null && firstUpdate <= now) || (lastUpdate != null && lastUpdate <= now))
+			{
+				action = "record-outcome";
+				deadline = times.get("Next_Action_Due");
+			}
+			timing = "no-date";
+			day = "";
+			if(deadline != null)
+			{
+				day = deadline.toString("yyyy-MM-dd","Asia/Manila");
+				if(deadline < now)
+				{
+					timing = "overdue";
+				}
+				else if(day == today)
+				{
+					timing = "today";
+				}
+				else
+				{
+					timing = "upcoming";
+				}
+			}
+			if(timing == "upcoming" && includeUpcoming == false)
+			{
+				continue;
+			}
+
+			dealerName = ifnull(lead.get("Assigned_PH_Dealer_Contact").get("name"),"Test dealer");
+			managerId = null;
+			email = "";
+			if(audience == "dealer")
+			{
+				email = ifnull(lead.get(recipientField),"").trim().toLowerCase();
+				recipientName = dealerName;
+			}
+			else
+			{
+				lookup = ifnull(lead.get(recipientField),Map());
+				managerId = ifnull(lookup.get("id"),"").toString();
+				if(!managerId.matches(idPattern))
+				{
+					result = {"code":"pilot-restriction","message":"A selected test lead is missing its Area Sales Manager."};
+					return result.toString();
+				}
+				if(!managerEmails.containKey(managerId))
+				{
+					if(managerEmails.size() >= 4)
+					{
+						result = {"code":"batch-limit","message":"Use a test dealer with a smaller set of test manager lookups."};
+						return result.toString();
+					}
+					if(managerTarget == "Users")
+					{
+						manager = invokeapi
+						[
+							service :zohocrm
+							path :"/crm/v8/users/" + managerId
+							type :GET
+							user :LOGINUSER
+							response-format :DEFAULT
+						];
+						users = ifnull(manager.get("users"),List());
+						if(manager.status == 200 && users.size() == 1 && users.get(0).get("id") == managerId && users.get(0).get("status") == "active")
+						{
+							email = ifnull(users.get(0).get("email"),"").trim().toLowerCase();
+						}
+					}
+					else
+					{
+						manager = invokeapi
+						[
+							service :zohocrm
+							path :"/crm/v8/Contacts/" + managerId + "?fields=Email"
+							type :GET
+							user :LOGINUSER
+							response-format :DEFAULT
+						];
+						contacts = ifnull(manager.get("data"),List());
+						if(manager.status == 200 && contacts.size() == 1 && contacts.get(0).get("id") == managerId)
+						{
+							email = ifnull(contacts.get(0).get("Email"),"").trim().toLowerCase();
+						}
+					}
+					managerEmails.put(managerId,email);
+				}
+				email = managerEmails.get(managerId);
+				recipientName = ifnull(lookup.get("name"),"Test Area Sales Manager");
+			}
+			if(email != inbox)
+			{
+				result = {"code":"pilot-restriction","message":"A recipient could not be verified against the configured test inbox. No dispatch was attempted."};
+				return result.toString();
+			}
+			if(action != "follow-up")
+			{
+				missing = missing + 1;
+			}
+			if(timing == "overdue")
+			{
+				pastDue = pastDue + 1;
+			}
+			else if(timing == "today")
+			{
+				dueToday = dueToday + 1;
+			}
+			else if(timing == "no-date")
+			{
+				noDate = noDate + 1;
+			}
+			else
+			{
+				upcomingDays.put(day,ifnull(upcomingDays.get(day),0) + 1);
+			}
+			deadlineText = null;
+			if(deadline != null)
+			{
+				deadlineText = deadline.toString("yyyy-MM-dd HH:mm:ss","Asia/Manila") + " PHT";
+			}
+			snapshot.add({"id":leadId,"dealerId":dealerId,"managerId":managerId,"action":action,"timing":timing,"deadline":deadlineText,"outcome":outcome,"firstUpdate":lead.get("First_Dealer_Update_At"),"lastFollowUp":lead.get("PH_Last_Dealer_Follow_up_At")});
+		}
+		count = snapshot.size();
+		snapshotPayload = {"leads":snapshot};
+		snapshotText = snapshotPayload.toString();
+		if(count == 0)
+		{
+			result = {"code":"no-recipients","message":"The test dealer has no eligible leads for this request."};
+			return result.toString();
+		}
+		if(snapshotText.length() > 30000)
+		{
+			result = {"code":"batch-limit","message":"The test request exceeds the request log size limit."};
+			return result.toString();
+		}
+		confirmationParts = {"request":{callerId,today,audience,dealerId,inbox,sender,replyTo,recipientName,dealerName},"leads":snapshot};
+		confirmation = zoho.encryption.sha256(confirmationParts.toString());
+		if(operation == "preview")
+		{
+			recipient = {"name":recipientName,"email":inbox,"leads":count,"dealers":{dealerName},"missingOutcomes":missing,"pastDue":pastDue};
+			result = {"code":"preview","confirmation":confirmation,"skipped":0,"pilot":true,"recipients":{recipient}};
+			return result.toString();
+		}
+		if(request.get("confirmation") != confirmation)
+		{
+			result = {"code":"changed","message":"The request changed. Check recipients and counts again before sending."};
+			return result.toString();
+		}
+
+		stage = "checking the request log";
+		auditFields = invokeapi
+		[
+			service :zohocrm
+			path :"/crm/v8/settings/fields?module=" + auditModule
+			type :GET
+			user :LOGINUSER
+			response-format :DEFAULT
+		];
+		uniqueKey = false;
+		for each field in ifnull(auditFields.get("fields"),List())
+		{
+			if(field.get("api_name") == "Dispatch_Key" && field.get("unique") != null && field.get("unique").containKey("case_sensitive"))
+			{
+				uniqueKey = true;
+			}
+		}
+		if(!uniqueKey)
+		{
+			result = {"code":"setup","message":"Verify that Dispatch Key forbids duplicates and is visible to your CRM user."};
+			return result.toString();
+		}
+		receipt = {"name":recipientName,"leads":count};
+		if(zoho.currenttime.toString("yyyy-MM-dd","Asia/Manila") != today)
+		{
+			receipt.put("status","day-changed");
+			result = {"code":"complete","skipped":0,"results":{receipt}};
+			return result.toString();
+		}
+		// Use the same dispatch key as the Node function to recognize prior requests.
+		keyInput = "[\"" + orgId + "\",\"" + today + "\",\"" + audience + "\",\"" + inbox + "\"]";
+		dispatchKey = zoho.encryption.sha256(keyInput);
+		auditPath = "/crm/v8/" + auditModule;
+		row = {"Name":"PH " + audience + " " + today + " " + dispatchKey.subString(0,12),"Email":inbox,"Dispatch_Key":dispatchKey,"Request_Type":audience,"Delivery_State":"Pending","Lead_Count":count,"Requested_By_ID":callerId,"Lead_Snapshot":snapshotText};
+		createBody = {"data":{row},"trigger":List()};
+		stage = "reserving the request log";
+		createdLog = invokeapi
+		[
+			service :zohocrm
+			path :auditPath
+			type :POST
+			body :createBody.toString()
+			headers :{"Content-Type":"application/json"}
+			user :LOGINUSER
+			response-format :DEFAULT
+		];
+		writeResult = createdLog;
+		if(createdLog.get("data") != null && createdLog.get("data").size() == 1)
+		{
+			writeResult = createdLog.get("data").get(0);
+		}
+		writeDetails = ifnull(writeResult.get("details"),Map());
+		reference = ifnull(writeDetails.get("id"),"").toString();
+		if(writeResult.get("code") == "DUPLICATE_DATA" && (writeDetails.get("api_name") == "Dispatch_Key" || writeDetails.get("api_name") == "Name"))
+		{
+			receipt.put("status","duplicate");
+			if(reference.matches(idPattern))
+			{
+				receipt.put("reference",reference);
+			}
+			result = {"code":"complete","skipped":0,"results":{receipt}};
+			return result.toString();
+		}
+		if(writeResult.get("code") != "SUCCESS" || !reference.matches(idPattern))
+		{
+			receipt.put("status","log-unavailable");
+			result = {"code":"complete","skipped":0,"results":{receipt}};
+			return result.toString();
+		}
+		receipt.put("reference",reference);
+
+		title = "Dealer Follow-up Request";
+		intro = "Please review these leads in the Dealer Follow-up Kiosk.";
+		if(audience == "manager")
+		{
+			title = "Dealer Follow-up Escalation";
+			intro = "Please help " + dealerName.htmlEncode() + " clear the follow-up backlog and confirm who will handle the outstanding work.";
+		}
+		dateRows = "";
+		orderedDays = upcomingDays.keys().sort(true);
+		for each day in orderedDays
+		{
+			dateRows = dateRows + "<tr><td style='padding:8px 12px;border-bottom:1px solid #e2e6ea'>Upcoming · " + day + " PHT</td><td align='right' style='padding:8px 12px;border-bottom:1px solid #e2e6ea'>" + upcomingDays.get(day) + "</td></tr>";
+		}
+		content = "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background:#f4f6f8;font-family:Arial,Helvetica,sans-serif;color:#222'><tr><td align='center' style='padding:24px 12px'><table role='presentation' width='620' cellpadding='0' cellspacing='0' style='width:100%;max-width:620px;background:#fff'><tr><td style='background:#1f3f77;color:#fff;padding:24px 30px;border-bottom:5px solid #d71920'><strong style='font-size:12px;letter-spacing:1px'>TVS PHILIPPINES</strong><div style='font-size:22px;font-weight:bold;margin-top:6px'>" + title + "</div></td></tr><tr><td style='padding:30px;font-size:15px;line-height:1.6'>";
+		content = content + "<p style='margin:0 0 16px'>Hi " + recipientName.htmlEncode() + ",</p><p>" + intro + "</p><p><strong>" + count + " open leads</strong> · " + missing + " need an outcome · " + (count - missing) + " need a follow-up</p><table width='100%' cellpadding='0' cellspacing='0' aria-label='Deadlines by Manila date' style='border:1px solid #e2e6ea;border-collapse:collapse'><tr><th align='left' scope='row' style='padding:8px 12px;background:#fff4f4;color:#b5161c'>Past due</th><td align='right' style='padding:8px 12px;background:#fff4f4'>" + pastDue + "</td></tr><tr><th align='left' scope='row' style='padding:8px 12px'>Due today</th><td align='right' style='padding:8px 12px'>" + dueToday + "</td></tr><tr><th align='left' scope='row' style='padding:8px 12px'>No date scheduled</th><td align='right' style='padding:8px 12px'>" + noDate + "</td></tr>" + dateRows + "</table>";
+		content = content + "<p>Start with past-due work. Record the result in the Kiosk and set the next date if another follow-up is needed.</p><p style='margin-bottom:0'>Please reply with reference <strong>" + reference + "</strong> and tell us who will take action and when.</p></td></tr><tr><td style='padding:18px 30px;background:#f7f8fa;border-top:1px solid #e2e6ea;color:#555;font-size:12px'>TVS Philippines Central CRM · Test notification</td></tr></table></td></tr></table>";
+		mail = {"from":{"email":sender},"to":{{"email":inbox}},"org_email":true,"reply_to":{"email":replyTo},"subject":"[TEST] TVS PH | " + title + " | Ref " + reference,"content":content,"mail_format":"html"};
+		mailBody = {"data":{mail}};
+		stage = "sending the test email";
+		state = "Unknown";
+		update = Map();
+		try
+		{
+			send = invokeapi
+			[
+				service :zohocrm
+				path :auditPath + "/" + reference + "/actions/send_mail"
+				type :POST
+				body :mailBody.toString()
+				headers :{"Content-Type":"application/json"}
+				user :LOGINUSER
+				response-format :DEFAULT
+			];
+			sendResult = send;
+			if(send.get("data") != null && send.get("data").size() == 1)
+			{
+				sendResult = send.get("data").get(0);
+			}
+			messageId = ifnull(ifnull(sendResult.get("details"),Map()).get("message_id"),"");
+			knownRejections = {"INVALID_DATA","MANDATORY_NOT_FOUND","LIMIT_EXCEEDED","NO_PERMISSION","NOT_ALLOWED","OAUTH_SCOPE_MISMATCH","AUTHORIZATION_FAILED"};
+			if(sendResult.get("code") == "SUCCESS" && messageId != "")
+			{
+				state = "Accepted";
+				update.put("Message_ID",messageId);
+			}
+			else if(sendResult.get("status") == "error" && knownRejections.contains(sendResult.get("code")))
+			{
+				state = "Rejected";
+			}
+		}
+		catch(sendError)
+		{
+			// The request may have reached Zoho. Do not retry or remove the reservation.
+			state = "Unknown";
+		}
+		receipt.put("status",state.toLowerCase());
+		update.put("Delivery_State",state);
+		updateBody = {"data":{update},"trigger":List()};
+		try
+		{
+			updated = invokeapi
+			[
+				service :zohocrm
+				path :auditPath + "/" + reference
+				type :PUT
+				body :updateBody.toString()
+				headers :{"Content-Type":"application/json"}
+				user :LOGINUSER
+				response-format :DEFAULT
+			];
+			if(updated.get("data") == null || updated.get("data").size() != 1 || updated.get("data").get(0).get("code") != "SUCCESS")
+			{
+				receipt.put("logPending",true);
+			}
+		}
+		catch(logError)
+		{
+			receipt.put("logPending",true);
+		}
+		result = {"code":"complete","skipped":0,"results":{receipt}};
+		return result.toString();
+	}
+	catch(error)
+	{
+		result = {"code":"error","message":"Zoho could not finish " + stage + ". If you confirmed a send, check the request log before trying again."};
+		return result.toString();
+	}
+}

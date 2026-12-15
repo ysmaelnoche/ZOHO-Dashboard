@@ -190,6 +190,37 @@ body[data-edition] .sidebar {
 .queue-notice { color: var(--muted); border-top: 1px solid var(--line); padding-top: 8px; margin-top: 9px; font-size: 12px; }
 .lane-extra { color: var(--muted); font-size: 11px; }
 
+.dealer-follow-up-header { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 0 16px; margin-block-end: 10px; }
+.dealer-follow-up-header .section-head { margin-block-end: 8px; }
+#dealer-request { width: min(100%, 720px); max-width: calc(100% - 16px); max-height: calc(100% - 16px); }
+#dealer-request[open] { display: block; overflow: auto; }
+#dealer-request .dialog-top { align-items: start; }
+.follow-up-preview-note { border-block-end: 1px solid var(--line); color: var(--muted); padding-block: 6px 12px; margin-block: 0 8px; font-size: 13px; }
+.follow-up-preview-note strong { display: block; color: var(--ink); }
+.follow-up-options, .follow-up-controls { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: center; }
+.follow-up-options label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.follow-up-options input, .follow-up-list input { inline-size: 18px; block-size: 18px; accent-color: var(--accent); flex-shrink: 0; }
+.follow-up-list { padding: 0; list-style: none; margin: 0; border-block: 1px solid var(--line); }
+.follow-up-list li + li { border-block-start: 1px solid var(--line); }
+.follow-up-list .empty { padding-block: 10px; }
+.follow-up-list label { display: flex; align-items: center; gap: 10px; padding: 8px 4px; min-height: 48px; cursor: pointer; }
+.follow-up-list label:hover { background: var(--wash); }
+.follow-up-list label > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.follow-up-list small { display: block; color: var(--muted); }
+.follow-up-controls { justify-content: space-between; gap: 8px; margin-block: 12px; }
+#dealer-request-status { margin: 0; color: var(--muted); font-size: 13px; }
+#dealer-request-drafts > p { color: var(--muted); font-size: 13px; }
+#dealer-request .follow-up-preview-item { border: 0; border-block-start: 1px solid var(--line); border-radius: 0; padding: 12px 0 0; margin-block-start: 12px; }
+.follow-up-preview-item summary { color: var(--accent); cursor: pointer; padding-block: 8px; }
+.follow-up-email { margin-block-start: 8px; overflow-wrap: anywhere; }
+.follow-up-email tr:hover { background: transparent; }
+#dealer-request .table-scroll table { min-width: 430px; }
+#dealer-dispatch { margin-block-start: 16px; padding: 14px 0 0; border: 0; border-block-start: 1px solid var(--line); border-radius: 0; }
+#dealer-dispatch h3 { margin: 0 0 8px; }
+#dealer-dispatch label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 6px 6px 0; }
+#dealer-dispatch-status { color: var(--muted); margin-block: 8px; }
+#dealer-dispatch-send { margin-block-start: 8px; background: var(--accent); color: #fff; }
+
 .loading-skeleton {
   --placeholder: #dde7ea;
   min-width: 0;

@@ -150,8 +150,10 @@ export class Board {
         return '<li><button type="button" ' + action + (count ? '' : ' disabled') + '>' + visual + '</button></li>';
       }).join('') + '</ul>';
 
-    byId('analysis').innerHTML = heading('Dealer follow-up', totals.assigned + ' assigned · ' + totals.unassigned +
-      ' unassigned among open leads with the PH workflow on.') +
+    byId('analysis').innerHTML = '<div class="dealer-follow-up-header">' +
+      heading('Dealer follow-up', totals.assigned + ' assigned · ' + totals.unassigned +
+        ' unassigned among open leads with the PH workflow on.') +
+      '<button type="button" class="review" id="request-dealer-follow-up" aria-haspopup="dialog">Request dealer follow-up</button></div>' +
       (report.dealers.length ? table('Dealer follow-up table', ['Dealer contact', 'Assigned leads', 'Waiting for update', 'First update recorded', 'Follow-up recorded', 'Overdue'],
         report.dealers.map(row => [
           row.dealer.name, String(row.assigned), String(row.awaiting), String(row.updated),

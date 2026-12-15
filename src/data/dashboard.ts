@@ -8,9 +8,12 @@ export interface Lead {
   name: string | null;
   created: number;
   dealer: DealerContact | null;
+  dealerEmail?: string | null;
+  areaSalesManager?: DealerContact | null;
   workflow: string | null;
   stage: string | null;
   outcome: string | null;
+  priority?: string | null;
   enabled: boolean;
   nextDue: number | null;
   firstUpdate: number | null;

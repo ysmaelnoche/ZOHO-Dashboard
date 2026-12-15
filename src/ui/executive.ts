@@ -1,37 +1,50 @@
-import type { DealerCounts, ExecutiveReport } from '../data/executive.js';
-import { byId, escape, table } from './common.js';
+import { executiveDealerColumns, executiveStage } from '../data/executive.js';
+import type { DealerCounts, ExecutiveLead, ExecutiveReport } from '../data/executive.js';
+import { byId, escape } from './common.js';
 import { ActivityChart } from './activity-chart.js';
 import { AssignmentMix } from './assignment-mix.js';
+import { ExecutiveDetail } from './executive-detail.js';
+import { ExecutiveExport } from './executive-export.js';
+import type { Detail, OpenLead } from './executive-detail.js';
 
 const counts = new Intl.NumberFormat('en-PH');
 const date = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' });
+const fullDate = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric' });
+const percent = new Intl.NumberFormat('en-PH', { style: 'percent', maximumFractionDigits: 1 });
 const formatCount = (count: number) => counts.format(count);
-const range = (start: number, end: number) => date.format(start) === date.format(end)
-  ? date.format(start) : date.format(start) + ' – ' + date.format(end);
+const range = (start: number, end: number, compact = false) => {
+  const first = fullDate.format(start);
+  const last = fullDate.format(end);
+  if (first === last) return compact ? date.format(start) : first;
+  return compact ? date.format(start) + ' – ' + date.format(end) : first + ' – ' + last;
+};
 const change = (value: number, previous: number) => {
   const difference = value - previous;
   return difference === 0 ? 'Same as prior period' :
     formatCount(Math.abs(difference)) + (difference > 0 ? ' more than prior period' : ' fewer than prior period');
 };
 
-const dealerColumns: [keyof DealerCounts, string][] = [
-  ['assigned', 'Assigned'], ['open', 'Open'], ['updated', 'First update recorded'], ['activity', 'Activity in period'],
-  ['awaiting', 'Waiting for first update'],
-  ['opportunities', 'Opportunities'], ['followUps', 'Follow-ups needed'], ['overdue', 'Past due'],
-  ['missingDate', 'No follow-up date'], ['sold', 'Sold stage'],
-];
-
 export class ExecutiveOverview {
   private report?: ExecutiveReport;
-  private readonly scope = byId<HTMLSelectElement>('exec-dealer-scope');
   private readonly dealerResults = byId('exec-dealer-results');
-  private readonly trend = new ActivityChart(byId('exec-chart'));
+  private readonly trend = new ActivityChart(byId('exec-chart'), (index, series) => this.showBucket(index, series));
   private readonly assignmentMix = new AssignmentMix();
+  private readonly detail: ExecutiveDetail;
+  private readonly reportExport: ExecutiveExport;
+  private readonly drills = new Map<string, Detail>();
+  private source = 'All sources';
   private sort: keyof DealerCounts | 'contact' = 'overdue';
   private descending = true;
 
-  constructor() {
-    this.scope.addEventListener('change', () => this.renderDealers());
+  constructor(getOpenLead: () => OpenLead | undefined, demo: boolean) {
+    this.detail = new ExecutiveDetail(getOpenLead);
+    this.reportExport = new ExecutiveExport(demo);
+    byId('executive-content').addEventListener('click', event => {
+      if (!(event.target instanceof Element)) return;
+      const key = event.target.closest<HTMLButtonElement>('button[data-exec-drill]')?.dataset.execDrill;
+      const detail = key ? this.drills.get(key) : undefined;
+      if (detail) this.detail.show(detail);
+    });
     this.dealerResults.addEventListener('click', event => {
       if (!(event.target instanceof Element)) return;
       const button = event.target.closest<HTMLButtonElement>('button[data-column]');
@@ -44,45 +57,70 @@ export class ExecutiveOverview {
     });
   }
 
-  render(report: ExecutiveReport) {
+  private scopeText(report: ExecutiveReport) {
+    const { start, end, previous } = report.activity;
+    return previous ? 'Leads created ' + range(start, end) : 'All time';
+  }
+
+  private register(title: string, rows: Detail['rows'], options: Partial<Omit<Detail, 'title' | 'rows'>> = {}, key?: string) {
+    const report = this.report!;
+    const id = key ?? 'metric-' + this.drills.size;
+    this.drills.set(id, { title, rows, asOf: report.activity.asOf,
+      scope: this.scopeText(report) + ' · ' + this.source, ...options });
+    return id;
+  }
+
+  private button(id: string, label: string, count: number) {
+    return '<button class="executive-drill-count" type="button" data-exec-drill="' + escape(id) +
+      '" aria-label="' + escape(label + ' · ' + formatCount(count)) + '">' + formatCount(count) + '</button>';
+  }
+
+  render(report: ExecutiveReport, source = 'All sources') {
     this.report = report;
-    const { totals, activity } = report;
-    const headline: [string, number, string][] = [
-      ['New leads', activity.current.created, change(activity.current.created, activity.previous.created)],
-      ['Open leads without a dealer', totals.openUnassigned, 'Across all lead dates'],
-      ['Active opportunities', totals.opportunities, 'Current Opportunity stage'],
+    this.source = source;
+    this.reportExport.setReport(report, source);
+    this.drills.clear();
+    const { totals, activity, cohort } = report;
+    const activityScope = this.periodScope(activity.start, activity.end, 'Created in CRM');
+    const intakeLabel = activity.previous ? 'New leads' : 'Total leads';
+    const newLeads = this.register(intakeLabel, () => cohort,
+      { scope: activityScope, breakdown: 'source', priorSources: activity.previous ? report.sources : undefined });
+    const headline: [string, number, string, string][] = [
+      [intakeLabel, activity.current.created, activity.previous ? change(activity.current.created, activity.previous.created) : 'All time', newLeads],
+      ['Open leads without a dealer', totals.openUnassigned, this.scopeText(report),
+        this.register('Open leads without a dealer', () => cohort.filter(row => row.metrics.open && !row.metrics.assigned), { breakdown: 'intake' })],
+      ['Active opportunities', totals.opportunities, 'Current Opportunity stage',
+        this.register('Active opportunities', () => cohort.filter(row => row.metrics.opportunities))],
       ['Overdue follow-ups', totals.overdueFollowUps,
-        formatCount(totals.followUps) + ' need follow-up · ' + formatCount(totals.missingNextAction) + ' have no date'],
+        formatCount(totals.followUps) + ' need follow-up · ' + formatCount(totals.missingNextAction) + ' have no date',
+        this.register('Overdue follow-ups', () => cohort.filter(row => row.metrics.overdue), { breakdown: 'overdue' })],
     ];
+    const context = (title: string, count: number, select: (row: ExecutiveLead) => boolean) =>
+      this.button(this.register(title, () => cohort.filter(select)), title, count);
     byId('exec-scorecard').innerHTML =
       '<header class="section-head"><h2>Sales workflow at a glance</h2><p>' + formatCount(totals.leads) +
-      ' leads visible in PH - Central CRM Leads across all dates. This view excludes leads marked as dealer-created.</p></header>' +
-      (totals.leads ? '<dl class="executive-kpis">' + headline.map(([label, count, note]) =>
-        '<div><dt>' + label + '</dt><dd><strong>' + formatCount(count) + '</strong><span>' + note + '</span></dd></div>').join('') +
-        '</dl><p class="executive-context"><strong>' + formatCount(totals.assigned) +
-        '</strong> currently assigned <span>·</span> <strong>' + formatCount(totals.leads - totals.assigned) +
-        '</strong> with no dealer on record <span>·</span> <strong>' + formatCount(totals.firstUpdates) +
-        '</strong> with a first update on record</p>' :
-        '<p class="empty">No leads match this view and source selection.</p>');
-    for (const id of ['exec-dealers', 'exec-stages', 'exec-activity', 'exec-sources']) byId(id).hidden = totals.leads === 0;
-    if (!totals.leads) return;
+      (totals.leads === 1 ? ' lead' : ' leads') + ' in PH - Central CRM Leads · ' + this.scopeText(report) + ' · ' + escape(this.source) +
+      '. This view excludes leads marked as dealer-created.</p></header>' +
+      (!cohort.length ? '<p class="empty">No leads match the selected reporting period and lead source.</p>' : '') +
+      '<dl class="executive-kpis">' + headline.map(([label, count, note, id]) =>
+        '<div><dt>' + label + '</dt><dd><button type="button" class="executive-metric-button" data-exec-drill="' + id +
+        '" aria-label="' + escape('View ' + label + ' · ' + formatCount(count)) + '"><strong>' + formatCount(count) +
+        '</strong><span>View leads</span></button><span>' + escape(note) + '</span></dd></div>').join('') +
+        '</dl><p class="executive-context">' + context('Currently assigned', totals.assigned, row => row.metrics.assigned) +
+        ' currently assigned <span>·</span> ' + context('No dealer on record', totals.leads - totals.assigned, row => !row.metrics.assigned) +
+        ' with no dealer on record <span>·</span> ' + context('First update on record', totals.firstUpdates, row => row.metrics.updated) +
+        ' with a first update on record</p>';
 
     this.renderDealers();
     this.renderStages(report);
     this.renderActivity(activity);
-    byId('exec-sources').innerHTML =
-      '<header class="section-head"><h2>New leads by source</h2><p>Based on when leads were added to CRM. Both periods end at the same Manila time of day.</p></header>' +
-      (report.sources.length ? table('New leads by source', [
-        'Lead source', range(activity.start, activity.asOf), range(activity.previousStart, activity.previousEnd),
-      ], report.sources.map(row => [row.source ?? 'Not recorded', formatCount(row.current), formatCount(row.previous)])) :
-        '<p class="empty">No new leads in either reporting window.</p>');
+    this.renderLeadBreakdowns(report);
   }
 
   private renderDealers(updateMix = true) {
     if (!this.report) return;
-    const { activity, dealers } = this.report;
-    const scope = this.scope.value === 'period' ? 'period' : 'all';
-    const rows = dealers.map(row => ({ contact: row.contact, counts: row[scope] })).filter(row => row.counts.assigned > 0);
+    const { activity, dealers, cohort } = this.report;
+    const rows = [...dealers];
     const sort = this.sort;
     const direction = this.descending ? -1 : 1;
     rows.sort((a, b) => {
@@ -93,26 +131,32 @@ export class ExecutiveOverview {
       const order = this.sort === key ? ' aria-sort="' + (this.descending ? 'descending' : 'ascending') + '"' : '';
       return '<th scope="col"' + order + '><button type="button" data-column="' + key + '">' + label + '</button></th>';
     };
-    const scopeText = scope === 'period' ? 'Leads created ' + range(activity.start, activity.asOf) :
-      'Leads from all dates';
+    const scopeText = this.scopeText(this.report);
     const names = new Map<string, number>();
     for (const row of rows) names.set(row.contact.name, (names.get(row.contact.name) ?? 0) + 1);
     if (updateMix) this.assignmentMix.render(rows.map(({ contact, counts }) => ({
       label: (names.get(contact.name) ?? 0) > 1 ? contact.name + ' · …' + contact.id.slice(-6) : contact.name,
-      count: counts.assigned,
-    })));
+      count: counts.assigned, id: contact.id,
+    })), (label, members) =>
+      this.register('Assigned leads · ' + label, () => cohort.filter(row => members.has(row.lead.dealer?.id ?? ''))));
     this.dealerResults.innerHTML = '<p class="executive-context">' + scopeText + ' · ' +
       formatCount(rows.length) + (rows.length === 1 ? ' assigned contact' : ' assigned contacts') + ' · Activity ' +
-      range(activity.start, activity.asOf) + '</p>' +
+      range(activity.start, activity.end) + '</p>' +
       (rows.length ? '<p class="executive-scroll-note">Scroll across to see all columns.</p>' +
         '<div class="table-scroll" tabindex="0" role="region" aria-label="Dealer comparison table">' +
         '<table class="executive-dealer-table"><thead><tr>' + heading('contact', 'Dealer contact') +
-        dealerColumns.map(([key, label]) => heading(key, label)).join('') + '</tr></thead><tbody>' +
+        executiveDealerColumns.map(([key, label]) => heading(key, label)).join('') + '</tr></thead><tbody>' +
         rows.map(row => '<tr><th scope="row">' + escape(row.contact.name) +
           ((names.get(row.contact.name) ?? 0) > 1 ? '<small>Contact …' + escape(row.contact.id.slice(-6)) + '</small>' : '') +
-          '</th>' + dealerColumns.map(([key]) =>
-          '<td' + (key === 'overdue' && row.counts[key] ? ' class="critical-text"' : '') + '>' +
-          formatCount(row.counts[key]) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
+          '</th>' + executiveDealerColumns.map(([key, label]) => {
+            const title = row.contact.name + ' · ' + label;
+            const id = this.register(title, () => cohort.filter(item => item.lead.dealer?.id === row.contact.id && item.metrics[key]),
+              { breakdown: key === 'overdue' ? 'overdue' : undefined,
+                context: key === 'activity' ? 'Activity recorded ' + range(activity.start, activity.end) : undefined },
+              'dealer-' + row.contact.id + '-' + key);
+            return '<td' + (key === 'overdue' && row.counts[key] ? ' class="critical-text"' : '') + '>' +
+              this.button(id, title, row.counts[key]) + '</td>';
+          }).join('') + '</tr>').join('') + '</tbody></table></div>' +
         '<details class="executive-definitions"><summary>How to read the dealer table</summary>' +
         '<p>Every column uses the same leads and their current assigned contact. Assigned includes closed leads. ' +
         'Open counts leads with the PH workflow on in New, Central Review or With Dealer. Opportunities use the same open population.</p>' +
@@ -125,40 +169,125 @@ export class ExecutiveOverview {
   }
 
   private renderStages(report: ExecutiveReport) {
-    const distribution = (title: string, stages: ExecutiveReport['salesStages']) =>
-      '<div><h3>' + title + '</h3><dl class="executive-distribution">' + stages.map(({ label, count }) =>
-        '<div><dt>' + escape(label) + '</dt><dd>' + formatCount(count) +
-        '<span class="distribution-track" aria-hidden="true"><span style="--share:' +
-        count / report.totals.leads * 100 + '%"></span></span></dd></div>').join('') + '</dl></div>';
     byId('exec-stages').innerHTML =
-      '<header class="section-head"><h2>Where leads stand now</h2><p>Current CRM classifications across all lead dates.</p></header>' +
-      '<div class="stage-groups">' + distribution('Sales stage', report.salesStages) +
-      distribution('Work status', report.workflowStages) + '</div>' +
+      '<header class="section-head"><h2>Where leads stand now</h2><p>Current CRM classifications · ' + this.scopeText(report) + '</p></header>' +
+      '<div class="stage-groups"><div><h3>Sales stage</h3>' + this.distribution(report.salesStages, report.cohort,
+        row => executiveStage(report.salesLabels, row.lead.stage), 'Sales stage', false) +
+      '</div><div><h3>Work status</h3>' + this.distribution(report.workflowStages, report.cohort,
+        row => executiveStage(report.workflowLabels, row.lead.workflow), 'Work status', false) + '</div></div>' +
       '<p class="executive-context">Sold, Not Sold and Lost are recorded sales stages. Sale verification is tracked separately.</p>';
   }
 
+  private distribution(groups: { label: string; count: number }[], rows: ExecutiveLead[], category: (row: ExecutiveLead) => string,
+    dimension: string, showShare = true) {
+    if (!rows.length) return '<p class="empty">No leads match this selection.</p>';
+    return '<dl class="executive-distribution">' + groups.map(({ label, count }) => {
+      const title = dimension + ' · ' + label;
+      const id = this.register(title, () => rows.filter(row => category(row) === label),
+        { breakdown: dimension === 'Outcome' ? 'outcome' : undefined });
+      return '<div><dt>' + escape(label) + '</dt><dd>' + this.button(id, title, count) +
+        (showShare ? '<span class="executive-share">' + percent.format(count / rows.length) + '</span>' : '') +
+        '<span class="distribution-track" aria-hidden="true"><span style="--share:' +
+        count / rows.length * 100 + '%"></span></span></dd></div>';
+    }).join('') + '</dl>';
+  }
+
+  private priorityMix(report: ExecutiveReport, open: ExecutiveLead[]) {
+    if (!open.length) return '<p class="empty">No open leads match this selection.</p>';
+    if (open.every(row => row.priority === 'Unavailable')) {
+      return '<p class="empty">Zoho did not return the priority field for this selection.</p>';
+    }
+    const ratings = report.priorities.filter(row => row.count || !['Other', 'Unavailable'].includes(row.label))
+      .map(({ label, count }) => ({
+        label, count, tone: label.toLowerCase(), share: percent.format(count / open.length),
+        drill: this.register('Priority · ' + label, () => open.filter(row => row.priority === label)),
+      }));
+    return '<div class="priority-strip" aria-hidden="true">' + ratings.filter(rating => rating.count)
+      .map(({ tone, count }) => '<span data-rating="' + tone + '" style="--rating-count:' + count + '"></span>').join('') +
+      '</div><ul class="priority-legend" aria-label="Open leads by rating">' + ratings.map(({ label, count, tone, share, drill }) =>
+        '<li><button type="button" data-exec-drill="' + drill + '" data-rating="' + tone + '" aria-label="' +
+        escape('Priority · ' + label + ' · ' + formatCount(count) + ' · ' + share) + '">' +
+        '<span class="priority-label"><span class="priority-key" aria-hidden="true"></span>' + escape(label) + '</span>' +
+        '<strong>' + formatCount(count) + '</strong><span class="priority-share">' + share + '</span></button></li>').join('') + '</ul>';
+  }
+
+  private renderLeadBreakdowns(report: ExecutiveReport) {
+    const assigned = report.cohort.filter(row => row.metrics.assigned);
+    byId('exec-outcomes').innerHTML =
+      '<header class="section-head"><h2>Follow-up outcomes</h2><p>Latest recorded dealer outcome for each of ' +
+      formatCount(assigned.length) + ' currently assigned leads · ' + this.scopeText(report) +
+      '</p></header>' + this.distribution(report.outcomes, assigned, row => row.outcome, 'Outcome') +
+      '<p class="executive-context breakdown-footer">Includes closed leads. Sale Reported is a dealer outcome. Verified sales are tracked separately.</p>';
+    const open = report.cohort.filter(row => row.metrics.open);
+    const hot = open.filter(row => row.hotNeedsAction);
+    const totalHot = report.priorities.find(row => row.label === 'Hot')?.count ?? 0;
+    const hotId = this.register('Hot leads needing action', () => hot, {
+      context: 'Hot leads without a dealer, with overdue first contact or follow-up, or with a required follow-up date missing.',
+    });
+    byId('exec-priority').innerHTML =
+      '<header class="section-head"><h2>Lead priority</h2><p>Current rating for ' + formatCount(open.length) +
+      ' open leads · ' + this.scopeText(report) + '</p></header>' + this.priorityMix(report, open) +
+      (open.some(row => row.priority !== 'Unavailable') ? '<p class="executive-context breakdown-footer priority-action">' +
+        this.button(hotId, 'Hot leads needing action', hot.length) +
+        (totalHot ? ' of ' + formatCount(totalHot) + ' hot leads need action' : ' hot leads need action') + '</p>' : '');
+  }
+
+  private periodScope(start: number, end: number, basis: string) {
+    return basis + ' · ' + range(start, end) + ' (Manila) · ' + this.source;
+  }
+
+  private activityDetails(start: number, end: number, updates: boolean, prior = false) {
+    const label = updates ? 'First dealer updates' : 'New leads';
+    const basis = updates ? 'First update recorded' : 'Created in CRM';
+    const report = this.report!;
+    const cohort = prior ? report.previousCohort : report.cohort;
+    return { title: label + ' · ' + range(start, end),
+      rows: () => cohort.filter(row => {
+        const time = updates ? row.first : row.lead.created;
+        return time !== null && time >= start && time <= end;
+      }),
+      scope: this.periodScope(start, end, basis), asOf: report.activity.asOf, breakdown: 'source' as const };
+  }
+
+  private showBucket(index: number, series: number) {
+    const bucket = this.report?.activity.buckets[index];
+    if (bucket) this.detail.show(this.activityDetails(bucket.start, bucket.end, series === 1));
+  }
+
   private renderActivity(activity: ExecutiveReport['activity']) {
-    const rows = activity.buckets.map(bucket => [range(bucket.start, bucket.end), formatCount(bucket.created), formatCount(bucket.updates)]);
+    const { previous } = activity;
+    const action = (start: number, end: number, updates: boolean, count: number, prior = false) => {
+      const detail = this.activityDetails(start, end, updates, prior);
+      return this.button(this.register(detail.title, detail.rows, detail), detail.title, count);
+    };
     byId('exec-trend-heading').innerHTML =
       '<header class="section-head"><h2>New leads and dealer update activity</h2>' +
-      '<p>' + range(activity.start, activity.asOf) + ' compared with ' + range(activity.previousStart, activity.previousEnd) +
-      ', through the same Manila time of day.</p></header>' +
-      '<div class="table-scroll" tabindex="0" role="region" aria-label="Activity period comparison"><table>' +
-      '<thead><tr><th scope="col">Activity</th><th scope="col">Selected period</th><th scope="col">Prior period</th></tr></thead>' +
-      '<tbody><tr><th scope="row">New leads</th><td>' + formatCount(activity.current.created) +
-      '</td><td>' + formatCount(activity.previous.created) + '</td></tr><tr><th scope="row">First updates</th><td>' +
-      formatCount(activity.current.updates) + '</td><td>' + formatCount(activity.previous.updates) + '</td></tr></tbody></table></div>';
+      '<p>' + range(activity.start, activity.end) + (previous ? ' compared with ' + range(previous.start, previous.end) : '') +
+      ' · Manila time</p></header>' +
+      '<div class="table-scroll" tabindex="0" role="region" aria-label="' + (previous ? 'Activity period comparison' : 'All-time activity') + '"><table>' +
+      '<thead><tr><th scope="col">Activity</th><th scope="col">' + (previous ? 'Selected period' : 'All time') + '</th>' +
+      (previous ? '<th scope="col">Prior period</th>' : '') + '</tr></thead>' +
+      '<tbody><tr><th scope="row">New leads</th><td>' + action(activity.start, activity.end, false, activity.current.created) +
+      '</td>' + (previous ? '<td>' + action(previous.start, previous.end, false, previous.created, true) + '</td>' : '') +
+      '</tr><tr><th scope="row">First updates</th><td>' +
+      action(activity.start, activity.end, true, activity.current.updates) + '</td>' +
+      (previous ? '<td>' + action(previous.start, previous.end, true, previous.updates, true) + '</td>' : '') + '</tr></tbody></table></div>';
     const hasActivity = activity.current.created > 0 || activity.current.updates > 0;
     byId('exec-chart').hidden = !hasActivity;
     if (hasActivity) {
-      this.trend.render(activity.buckets.map(bucket => ({ label: range(bucket.start, bucket.end),
-        created: bucket.created, updates: bucket.updates })), activity.buckets.some(bucket => bucket.start !== bucket.end));
+      this.trend.render(activity.buckets.map(bucket => ({ label: range(bucket.start, bucket.end, true),
+        created: bucket.created, updates: bucket.updates })), activity.buckets.some(bucket => date.format(bucket.start) !== date.format(bucket.end)));
     }
     byId('exec-trend-table').innerHTML =
       (hasActivity ?
         '<details class="executive-definitions"><summary>Activity by date</summary>' +
-        table('Activity by date', ['Manila dates', 'New leads', 'First updates'], rows) + '</details>' :
+        '<div class="table-scroll" tabindex="0" role="region" aria-label="Activity by date"><table><thead><tr>' +
+        '<th scope="col">Manila dates</th><th scope="col">New leads</th><th scope="col">First updates</th>' +
+        '</tr></thead><tbody>' + activity.buckets.map(bucket =>
+          '<tr><th scope="row">' + range(bucket.start, bucket.end) + '</th><td>' +
+          action(bucket.start, bucket.end, false, bucket.created) + '</td><td>' +
+          action(bucket.start, bucket.end, true, bucket.updates) + '</td></tr>').join('') + '</tbody></table></div></details>' :
         '<p class="empty">No new leads or first updates in the selected period.</p>') +
-      '<p class="executive-context">New leads use the date added to CRM. First updates use the recorded update date and can include older leads.</p>';
+      '<p class="executive-context">Each period counts leads added to CRM during that period. First updates count when they were also recorded within that period.</p>';
   }
 }

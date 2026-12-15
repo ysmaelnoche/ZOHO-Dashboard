@@ -19,13 +19,15 @@ Criteria pattern is `((1 AND 2) AND 3)`. Related Modules Criteria is disabled. T
 | `PH_Latest_Dealer_Outcome` | No Answer · Contacted - Interested · Contacted - Follow-up Needed · Not Interested · Invalid Contact · Need Assistance · Sale Reported. The two Contacted values indicate recorded contact evidence. No outcome alone closes a lead or verifies a sale. |
 | `PH_Attention_Reason` | First Contact Overdue · Follow-up Overdue · Assistance Needed · Invalid Contact · Sale Verification. Sale Verification with an explicit attention flag routes work for review. |
 | `Assigned_PH_Dealer_Contact` | Assignment lookup. Null indicates no recorded assignment. |
-| `PH_Dealer_Email` | Verified API name. Excluded from the query. |
+| `PH_Dealer_Email` | Verified dealer-portal email. Excluded from dashboard reads. Resolved by the dealer dispatch function under the caller's CRM access. |
+| `PH_Area_Sales_Manager` | Verified Area Sales Manager lookup. Confirm its target module before enabling manager escalation. The function supports an explicitly verified Users or Contacts target. |
 | `Next_Action_Due` and `PH_First_Contact_SLA_Due` | Follow-up and first-contact due timestamps. |
 | `First_Dealer_Update_At` and `PH_Last_Dealer_Follow_up_At` | Recorded activity timestamps. |
 | `PH_Workflow_Enabled` and `PH_Attention_Required` | Expected boolean flags. |
 | `Created_Time` and `id` | Zoho system fields for intake dates and record identity. |
 | `Full_Name` | Standard read-only Leads name field. Confirm the logged-in account can read it and that the widget name matches the CRM record. Blank or omitted values show **Name unavailable**. [Zoho Get Records](https://www.zoho.com/crm/developer/docs/api/v8/get-records.html) |
 | `Lead_Source` | Standard Leads field requested in the explicit V8 fields list. Confirm read visibility and nullable picklist values under the test account. [Zoho Fields Metadata](https://www.zoho.com/crm/developer/docs/api/v8/field-meta.html) |
+| `Lead_Priority` | Confirmed Leads picklist with Hot, Warm and Cold. Requested by Executive Overview. Check field visibility for the Executive test account. Blank is Unrated, omitted is Unavailable, and unexpected values appear as Other. |
 
 The approved view covers the Central CRM reporting population. An all-Philippines total including dealer-created leads needs a separately approved scope. Product Line reporting requires a verified classification.
 

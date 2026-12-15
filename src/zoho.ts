@@ -1,17 +1,18 @@
 import type { GetLeads } from './data/zoho.js';
+import type { EscalationRequest } from './data/escalation.js';
 
 const sdkUrl = 'https://live.zwidgets.com/js-sdk/1.5/ZohoEmbededAppSDK.min.js';
 
 interface ZohoSDK {
   embeddedApp: { init(): void | Promise<unknown> };
   CRM: {
-    UI?: { Record?: { open(data: { Entity: 'Leads'; RecordID: string }): Promise<boolean> } };
+    UI?: { Record?: { open(data: { Entity: 'Leads' | 'PH_Dealer_Escalations'; RecordID: string }): Promise<boolean> } };
   };
 }
 
 interface ZohoWidget {
   sdk: ZohoSDK;
-  zrc: { get: GetLeads };
+  zrc: { get: GetLeads; post?: (path: string, body: EscalationRequest) => Promise<unknown> };
 }
 
 declare global {

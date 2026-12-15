@@ -4,7 +4,7 @@ const { resolve, extname } = require('node:path');
 
 const project = resolve(__dirname, '..');
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json',
-  '.woff2': 'font/woff2', '.txt': 'text/plain' };
+  '.woff2': 'font/woff2', '.txt': 'text/plain', '.jpg': 'image/jpeg', '.png': 'image/png' };
 
 function createPreviewServer(root = project) {
   return createServer(async (request, response) => {
@@ -14,7 +14,7 @@ function createPreviewServer(root = project) {
       return;
     }
     const allowed = pathname === '/plugin-manifest.json' ||
-      /^\/app\/(?:[\w-]+\/)*[\w-]+\.(html|css|js|json|woff2|txt)$/.test(pathname);
+      /^\/app\/(?:[\w-]+\/)*[\w-]+\.(html|css|js|json|woff2|txt|jpg|png)$/.test(pathname);
     if (!allowed) {
       response.writeHead(404).end();
       return;

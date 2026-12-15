@@ -40,7 +40,7 @@ export class ActivityChart {
   private instance?: Chart<Trend, number[], string>;
   private type?: Trend;
 
-  constructor(host: HTMLElement) {
+  constructor(host: HTMLElement, private readonly onSelect?: (index: number, series: number) => void) {
     host.innerHTML = '<div class="activity-legend" hidden>' + series.map(({ label, key }, index) =>
       '<button type="button" class="' + key + '" data-series="' + index + '" aria-pressed="true">' + label + '</button>').join('') +
       '</div><div class="activity-canvas" hidden><canvas role="img" aria-label="New leads and first dealer updates by date. Exact counts are in the table below."></canvas></div>' +
@@ -126,6 +126,10 @@ export class ActivityChart {
         responsive: true,
         maintainAspectRatio: false,
         interaction: { mode: 'index', intersect: false },
+        onClick: this.onSelect ? (event, elements, chart) => {
+          const point = event.native ? chart.getElementsAtEventForMode(event.native, 'nearest', { intersect: false }, true)[0] : elements[0];
+          if (point) this.onSelect?.(point.index, point.datasetIndex);
+        } : undefined,
         animation: this.animation(),
         transitions: { active: { animation: { duration: reduceMotion.matches ? 0 : 130 } } },
         plugins: {

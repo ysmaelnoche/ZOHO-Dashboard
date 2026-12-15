@@ -3,6 +3,7 @@ const dayFormat = new Intl.DateTimeFormat('en-CA', {
 });
 
 export const manilaDay = (time: number) => {
-  const parts = Object.fromEntries(dayFormat.formatToParts(time).map(part => [part.type, part.value]));
+  const parts: Record<string, string> = {};
+  for (const { type, value } of dayFormat.formatToParts(time)) parts[type] = value;
   return parts.year + '-' + parts.month + '-' + parts.day;
 };

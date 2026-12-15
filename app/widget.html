@@ -31,6 +31,7 @@
       <nav class="anchors" id="executive-navigation" aria-label="Executive sections" hidden>
         <a href="#executive">Overview</a>
         <a href="#exec-dealers">Dealer performance</a>
+        <a href="#exec-outcomes">Follow-up results</a>
         <a href="#exec-stages">Current stages</a>
         <a href="#exec-activity">Activity over time</a>
       </nav>
@@ -44,6 +45,20 @@
         <div class="report-toolbar">
           <form id="filters" class="filters" aria-label="Report filters">
             <label><span id="period-label">New leads from</span><select id="period"><option value="7">Last 7 days</option><option value="1">Today</option><option value="30">Last 30 days</option></select></label>
+            <!-- widget:executive -->
+            <div id="exec-filters" class="executive-filters" hidden>
+              <label>Reporting period<select id="exec-period">
+                <option value="7">Last 7 days</option><option value="1">Today</option><option value="30">Last 30 days</option>
+                <option value="this-month">This month</option><option value="last-month">Last month</option>
+                <option value="month">Choose month</option><option value="range">Custom range</option>
+                <option value="all">All time</option>
+              </select></label>
+              <label id="exec-month-field" hidden>Month<input id="exec-month" type="month"></label>
+              <label id="exec-start-field" hidden>From<input id="exec-start" type="date"></label>
+              <label id="exec-end-field" hidden>Through<input id="exec-end" type="date"></label>
+              <p id="exec-date-error" role="status" class="critical-text" hidden>Choose a valid Manila date range ending today or earlier.</p>
+            </div>
+            <!-- /widget:executive -->
             <label>Lead source<select id="source" disabled><option value="">All sources</option></select></label>
             <button class="quiet" type="button" id="refresh">Refresh</button>
           </form>
@@ -128,6 +143,11 @@
 
       <!-- widget:executive -->
       <div id="executive-content" hidden>
+        <div class="exec-export-actions">
+          <button id="exec-export" type="button" disabled>Export to Excel</button>
+          <p id="exec-export-status" role="status"></p>
+          <a id="exec-export-download" hidden>Download again</a>
+        </div>
         <div class="executive-hero">
           <section id="exec-scorecard" aria-label="Management scorecard"></section>
           <section id="exec-activity" class="activity-panel" aria-label="Activity over time" tabindex="-1">
@@ -139,9 +159,6 @@
         <section id="exec-dealers" aria-label="Dealer performance" tabindex="-1">
           <div class="executive-toolbar">
             <header class="section-head"><h2>Dealer performance</h2><p>Grouped by the assigned dealer contact in CRM.</p></header>
-            <label>Lead dates<select id="exec-dealer-scope">
-              <option value="all">All dates</option><option value="period">Created in reporting period</option>
-            </select></label>
           </div>
           <div id="exec-assignments" class="dealer-assignment" role="region" aria-labelledby="assignment-title" hidden>
             <header class="section-head">
@@ -159,16 +176,48 @@
           <div id="exec-dealer-results"></div>
         </section>
         <div class="executive-columns">
-          <section id="exec-stages" aria-label="Current lead stages" tabindex="-1"></section>
-          <section id="exec-sources" aria-label="New leads by source"></section>
+          <section id="exec-outcomes" aria-label="Follow-up outcomes" tabindex="-1"></section>
+          <section id="exec-priority" aria-label="Lead priority"></section>
         </div>
+        <section id="exec-stages" aria-label="Current lead stages" tabindex="-1"></section>
       </div>
+      <dialog id="exec-detail" class="executive-detail" aria-labelledby="exec-detail-title">
+        <div class="dialog-top"><h2 id="exec-detail-title"></h2><form method="dialog"><button>Close</button></form></div>
+        <div id="exec-detail-body"></div>
+      </dialog>
       <!-- /widget:executive -->
 
       <!-- widget:daily -->
       <dialog id="detail" aria-labelledby="detail-title">
         <div class="dialog-top"><h2 id="detail-title"></h2><form method="dialog"><button>Close</button></form></div>
         <div id="detail-body"></div>
+      </dialog>
+      <dialog id="dealer-request" aria-labelledby="dealer-request-title">
+        <div class="dialog-top"><h2 id="dealer-request-title">Request dealer follow-up</h2><form method="dialog"><button>Close</button></form></div>
+        <p class="follow-up-preview-note"><strong id="dealer-request-mode">Preview only. Email sending is off.</strong> Uses all lead dates and sources in PH - Central CRM Leads.</p>
+        <div class="follow-up-options">
+          <label><input type="checkbox" id="dealer-request-upcoming"> Include upcoming follow-ups</label>
+          <label><input type="checkbox" id="dealer-request-all"> Select all eligible dealers</label>
+        </div>
+        <ul id="dealer-request-list" class="follow-up-list" aria-label="Dealer contacts with work waiting"></ul>
+        <div class="follow-up-controls">
+          <p id="dealer-request-status" role="status"></p>
+          <button type="button" class="review" id="dealer-request-preview" disabled>Preview emails</button>
+        </div>
+        <div id="dealer-request-drafts" role="region" aria-label="Email drafts" hidden></div>
+        <section id="dealer-dispatch" aria-labelledby="dealer-dispatch-title" hidden>
+          <h3 id="dealer-dispatch-title">Send a request</h3>
+          <label>Send to
+            <select id="dealer-dispatch-audience">
+              <option value="dealer">Selected dealers</option>
+              <option value="manager">Their Area Sales Managers</option>
+            </select>
+          </label>
+          <button type="button" class="review" id="dealer-dispatch-review" disabled>Check recipients</button>
+          <p id="dealer-dispatch-status" role="status"></p>
+          <div id="dealer-dispatch-results"></div>
+          <button type="button" class="review" id="dealer-dispatch-send" hidden>Confirm and send</button>
+        </section>
       </dialog>
       <!-- /widget:daily -->
     </main>

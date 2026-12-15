@@ -27,12 +27,14 @@ test('Each standalone edition serves only its own dashboard and ignores the othe
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(base + '/app/widget.html' + wrongHash);
-      await page.getByText('Synthetic data loaded.', { exact: true }).waitFor();
+      await page.getByText(edition === 'daily' ? 'Synthetic data loaded.' : '8 leads match these filters.', { exact: true }).waitFor();
       await page.getByRole('heading', { name: heading, exact: true }).waitFor();
       assert.equal(await page.locator(visible).isVisible(), true);
       assert.equal(await page.locator(absent + ', #switch-view').count(), 0);
       assert.equal(await page.locator('.skeleton-view').count(), 1);
-      assert.equal(await page.getByRole('dialog', { includeHidden: true }).count(), edition === 'daily' ? 1 : 0);
+      assert.equal(await page.locator('#detail').count(), edition === 'daily' ? 1 : 0);
+      assert.equal(await page.locator('#exec-detail').count(), edition === 'executive' ? 1 : 0);
+      assert.equal(await page.locator('#dealer-request').count(), edition === 'daily' ? 1 : 0);
       assert.equal((await page.request.get(base + '/app/js/ui/' + other + '.js')).status(), 404);
       assert.equal((await page.request.get(base + '/app/js/data/' + other + '.js')).status(), 404);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
@@ -57,6 +59,20 @@ test('Local widget uses the Handoff Board, filters synthetic records and preserv
   assert.equal(await page.getByRole('progressbar', { name: 'Loading dashboard' }).isVisible(), false);
   assert.equal(await page.locator('#metrics .metric').count(), 4);
   assert.equal(await page.locator('.lanes > section').count(), 3);
+  await page.getByRole('button', { name: 'Request dealer follow-up' }).click();
+  const request = page.getByRole('dialog', { name: 'Request dealer follow-up' });
+  await request.getByText('Preview only. Email sending is off.').waitFor();
+  assert.equal(await request.getByRole('button', { name: 'Preview emails' }).isDisabled(), true);
+  await request.getByRole('checkbox', { name: 'Select all eligible dealers' }).check();
+  await request.getByRole('button', { name: 'Preview emails' }).click();
+  const drafts = request.getByRole('region', { name: 'Email drafts' });
+  await drafts.getByText('Demo Visayas desk', { exact: true }).waitFor();
+  assert.equal(await drafts.locator('article').count(), 2);
+  assert.equal(await drafts.locator('article').first().getByText(/Sample Lead/).count(), 0);
+  await request.getByText('View leads and deadlines', { exact: true }).first().click();
+  await request.getByRole('region', { name: 'Internal lead details' }).first().getByText('Sample Lead 107').waitFor();
+  assert.equal(await request.getByRole('button', { name: /send/i }).count(), 0);
+  await request.getByRole('button', { name: 'Close' }).click();
   const sidebar = page.getByRole('complementary').filter({ has: page.getByRole('navigation', { name: 'Workspace sections' }) });
   assert.equal(await sidebar.getByText('Philippines CRM', { exact: true }).count(), 0);
   assert.equal(await sidebar.getByText('TVSPH', { exact: true }).count(), 0);
@@ -187,8 +203,33 @@ test('Executive overview filters and sorts aggregate reports without losing the 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForFunction(() => window.Chart.getChart(document.querySelector('#exec-chart canvas')).options.animation === false);
   const scorecard = page.getByRole('region', { name: 'Management scorecard' });
-  assert.match(await scorecard.innerText(), /9 leads visible in PH - Central CRM Leads/);
+  assert.match(await scorecard.innerText(), /8 leads in PH - Central CRM Leads/);
   assert.match(await scorecard.innerText(), /7 more than prior period/);
+  const drawer = page.getByRole('dialog');
+  await scorecard.getByRole('button', { name: 'View New leads · 8' }).click();
+  await drawer.getByText('8 matching leads').waitFor();
+  assert.equal(await drawer.getByRole('region', { name: 'Lead sources by period' }).isVisible(), true);
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  const outcomes = page.getByRole('region', { name: 'Follow-up outcomes' });
+  await outcomes.getByRole('button', { name: 'Outcome · Sale Reported · 2' }).click();
+  await drawer.getByText('2 matching leads').waitFor();
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  const priority = page.getByRole('region', { name: 'Lead priority' });
+  const outcomeCard = await outcomes.boundingBox();
+  const priorityCard = await priority.boundingBox();
+  assert.equal(outcomeCard.y, priorityCard.y);
+  assert.equal(outcomeCard.height, priorityCard.height);
+  assert.deepEqual(await priority.locator('.priority-strip > span').evaluateAll(segments =>
+    segments.map(segment => Number(segment.style.getPropertyValue('--rating-count')))), [2, 2, 1, 2]);
+  const warm = priority.getByRole('button', { name: 'Priority · Warm · 2 · 28.6%' });
+  await warm.focus();
+  await page.keyboard.press('Enter');
+  await drawer.getByText('2 matching leads').waitFor();
+  await page.keyboard.press('Escape');
+  await drawer.waitFor({ state: 'hidden' });
+  await priority.getByRole('button', { name: 'Hot leads needing action · 2' }).click();
+  await drawer.getByText('2 matching leads').waitFor();
+  await drawer.getByRole('button', { name: 'Close' }).click();
   const dealers = page.getByRole('region', { name: 'Dealer comparison table' });
   const assignment = page.getByRole('region', { name: 'Assigned leads by dealer contact' });
   const mixState = () => assignment.locator('canvas').evaluate(canvas => {
@@ -197,6 +238,9 @@ test('Executive overview filters and sorts aggregate reports without losing the 
   });
   assert.deepEqual(await mixState(), { type: 'doughnut', data: [4, 3] });
   assert.equal(await assignment.locator('#assignment-total').textContent(), '7');
+  await assignment.getByRole('button', { name: /Demo Metro desk/ }).click();
+  await drawer.getByText('4 matching leads').waitFor();
+  await drawer.getByRole('button', { name: 'Close' }).click();
   assert.deepEqual(await assignment.locator('.assignment-share').allTextContents(), ['57.1%', '42.9%']);
   const assignedCounts = await dealers.locator('tbody td:nth-child(2)').allTextContents();
   assert.equal(assignedCounts.reduce((total, count) => total + Number(count), 0), 7);
@@ -208,13 +252,55 @@ test('Executive overview filters and sorts aggregate reports without losing the 
   assert.deepEqual(await mixState(), { type: 'doughnut', data: [4, 3] });
   const stages = page.getByRole('region', { name: 'Current lead stages' });
   for (const dimension of await stages.locator('dl').all()) {
-    assert.equal(await dimension.locator('dd').allTextContents().then(items => items.reduce((total, item) => total + Number(item), 0)), 9);
+    assert.equal(await dimension.locator('dd').allTextContents().then(items => items.reduce((total, item) => total + Number(item), 0)), 8);
   }
-  await page.getByRole('combobox', { name: 'Reporting period' }).selectOption('1');
-  await page.getByRole('combobox', { name: 'Lead dates' }).selectOption('period');
+  const reportingPeriod = page.getByRole('combobox', { name: 'Reporting period' });
+  const leadSource = page.getByRole('combobox', { name: 'Lead source' });
+  await reportingPeriod.selectOption('1');
+  await page.getByText('1 lead matches these filters.', { exact: true }).waitFor();
   await page.getByText('No leads with an assigned dealer contact match these filters.').waitFor();
   assert.equal(await assignment.isVisible(), false);
-  await page.getByRole('combobox', { name: 'Reporting period' }).selectOption('30');
+  assert.equal(await outcomes.getByRole('button', { name: /Outcome ·/ }).count(), 0);
+  await reportingPeriod.selectOption('month');
+  await page.getByLabel('Month', { exact: true }).fill('2025-07');
+  assert.equal(await assignment.locator('#assignment-total').textContent(), '7');
+  await page.getByText('9 leads match these filters.', { exact: true }).waitFor();
+  await reportingPeriod.selectOption('all');
+  await scorecard.getByRole('button', { name: 'View Total leads · 9' }).waitFor();
+  assert.equal(await trend.getByRole('columnheader', { name: 'Prior period' }).count(), 0);
+  await leadSource.selectOption({ label: 'Demo web' });
+  await scorecard.getByRole('button', { name: 'View Total leads · 7' }).click();
+  await drawer.getByText('7 matching leads', { exact: true }).waitFor();
+  await drawer.getByText('Sample Lead 102', { exact: true }).waitFor();
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  await leadSource.selectOption('');
+  await reportingPeriod.selectOption('range');
+  await page.getByLabel('From', { exact: true }).fill('2025-07-26');
+  await page.getByLabel('Through', { exact: true }).fill('2025-07-27');
+  await scorecard.getByRole('button', { name: 'View New leads · 1' }).waitFor();
+  await scorecard.getByRole('button', { name: 'View Active opportunities · 1' }).waitFor();
+  await scorecard.getByRole('button', { name: 'View Overdue follow-ups · 0' }).waitFor();
+  assert.deepEqual(await mixState(), { type: 'doughnut', data: [1] });
+  await outcomes.getByRole('button', { name: 'Outcome · Contacted - Interested · 1' }).waitFor();
+  await priority.getByRole('button', { name: 'Priority · Hot · 1 · 100%' }).click();
+  await drawer.getByText('1 matching lead', { exact: true }).waitFor();
+  await drawer.getByText('Sample Lead 103', { exact: true }).waitFor();
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  const comparison = trend.getByRole('region', { name: 'Activity period comparison' });
+  const firstUpdates = comparison.getByRole('row', { name: /First updates/ });
+  await firstUpdates.getByRole('button').first().click();
+  await drawer.getByText('1 matching lead', { exact: true }).waitFor();
+  await drawer.getByText('Sample Lead 103', { exact: true }).waitFor();
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  await leadSource.selectOption({ label: 'Demo form' });
+  await page.getByText('0 leads match these filters.', { exact: true }).waitFor();
+  await scorecard.getByRole('button', { name: 'View New leads · 0' }).waitFor();
+  assert.equal(await assignment.isVisible(), false);
+  await comparison.getByRole('row', { name: /New leads/ }).getByRole('button').last().click();
+  await drawer.getByText('Sample Lead 104', { exact: true }).waitFor();
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  await leadSource.selectOption('');
+  await reportingPeriod.selectOption('30');
   assert.equal((await chartState()).type, 'bar');
   assert.equal((await chartState()).animation, false);
   const groupedId = (await chartState()).id;
@@ -227,12 +313,31 @@ test('Executive overview filters and sorts aggregate reports without losing the 
   await page.setViewportSize({ width: 320, height: 820 });
   assert.equal(await dealers.evaluate(node => node.scrollWidth > node.clientWidth), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  const narrowOutcome = await outcomes.boundingBox();
+  const narrowPriority = await priority.boundingBox();
+  assert.ok(narrowPriority.y >= narrowOutcome.y + narrowOutcome.height);
+  const exportButton = page.getByRole('button', { name: 'Export to Excel' });
+  const exportBounds = await exportButton.boundingBox();
+  assert.ok(exportBounds.x >= 0 && exportBounds.x + exportBounds.width <= 320 && exportBounds.height >= 44);
+  const pendingDownload = page.waitForEvent('download');
+  await exportButton.click();
+  const download = await pendingDownload;
+  assert.match(download.suggestedFilename(), /^TVS-PH-DEMO-Executive-Report_.*\.xlsx$/);
+  const { Workbook } = require('exceljs');
+  const exported = new Workbook();
+  await exported.xlsx.readFile(await download.path());
+  const summary = exported.getWorksheet('Executive summary');
+  assert.equal(summary.getCell('B4').value, 'Demo form');
+  assert.equal(summary.getCell('B9').value, 2);
+  assert.equal(summary.getCell('B10').value, 1);
+  assert.equal(summary.getImages().length, 1);
   await page.getByRole('combobox', { name: 'Reporting period' }).selectOption('7');
+  assert.equal(await page.getByRole('link', { name: 'Download again' }).isVisible(), false);
   await page.getByRole('combobox', { name: 'Lead source' }).selectOption('');
   await page.getByRole('link', { name: 'Daily Operations', exact: true }).click();
   await page.getByRole('heading', { name: 'CRM handoff board' }).waitFor();
   assert.equal(await search.inputValue(), 'sample lead 107');
-  await page.getByText('1 matching lead', { exact: true }).waitFor();
+  await page.getByRole('region', { name: 'Work queue' }).getByText('1 matching lead', { exact: true }).waitFor();
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
 });
@@ -251,6 +356,7 @@ test('The exact daily counts remain available without the chart library', async 
 
 test('Embedded Home loads automatically, supports Refresh and Retry, and keeps live errors separate from demo data', async t => {
   const { page, base } = await start(t, { viewport: { width: 320, height: 700 }, isMobile: true, hasTouch: true });
+  await page.clock.setFixedTime(new Date('2025-07-28T11:00:00+08:00'));
   const widget = 'https://widget.example.test';
   const sdk = 'https://live.zwidgets.com/js-sdk/1.5/ZohoEmbededAppSDK.min.js';
   let requestedSDK = 0;
@@ -263,7 +369,8 @@ test('Embedded Home loads automatically, supports Refresh and Retry, and keeps l
   };
   const records = [
     { ...record, id: '1234567890123456791', Full_Name: '<Sample & Co> With a Long Test Name', Lead_Source: 'Fixture Website' },
-    { ...record, id: '1234567890123456792', Lead_Source: null, PH_Attention_Required: true, PH_Attention_Reason: 'Assistance Needed',
+    { ...record, id: '1234567890123456792', Lead_Source: null, PH_Workflow_Stage: 'With Dealer',
+      PH_Attention_Required: true, PH_Attention_Reason: 'Assistance Needed',
       Assigned_PH_Dealer_Contact: { id: '1234567890123456794', name: 'Fixture dealer desk' } },
   ];
   await page.route('**/*', async route => {
@@ -275,7 +382,17 @@ test('Embedded Home loads automatically, supports Refresh and Retry, and keeps l
       return route.fulfill({ contentType: 'text/javascript', body: `
         window.ZOHO = { embeddedApp: { init: async () => { window.initialized = true } },
           CRM: { UI: { Record: { open: async input => { window.openedRecord = input; return true; } } } } };
-        window.zrc = { get: async (path, {params}) => {
+        window.zrc = { post: async (path, body) => {
+            if (path !== '/crm/v8/functions/ph_dealer_escalation/actions/execute?auth_type=oauth' ||
+                body.dealerIds.join() !== '1234567890123456794' || body.audience !== 'manager' ||
+                'email' in body || 'leads' in body) throw Error('Unsafe dispatch');
+            (window.dispatches ||= []).push(body.operation);
+            const output = body.operation === 'preview' ? {code:'preview',confirmation:'a'.repeat(64),pilot:true,skipped:0,
+              recipients:[{name:'Fixture ASM',email:'manager@example.test',dealers:['Fixture dealer desk'],leads:1,missingOutcomes:1,pastDue:0}]} :
+              body.confirmation === 'a'.repeat(64) ? {code:'complete',skipped:0,
+                results:[{name:'Fixture ASM',leads:1,status:'accepted',reference:'1234567890123456795'}]} : {code:'changed',message:'Check again'};
+            return {status:200,data:{code:'success',details:{output:JSON.stringify(output)}}};
+          }, get: async (path, {params}) => {
             if (!window.initialized || path !== '/crm/v8/Leads' || params.cvid !== '1234527000030478107' ||
                 !params.fields.split(',').includes('Lead_Source') || 'sort_by' in params) throw Error('Unsafe query');
             window.lastRequest = {path, params};
@@ -322,7 +439,8 @@ test('Embedded Home loads automatically, supports Refresh and Retry, and keeps l
   await frame.getByText('2 leads loaded', { exact: true }).waitFor();
   assert.equal(await skeleton.isVisible(), false);
   await frame.getByRole('link', { name: 'Executive Overview', exact: true }).click();
-  await frame.getByText(/2 leads visible in PH - Central CRM Leads/).waitFor();
+  await frame.getByText(/2 leads in PH - Central CRM Leads/).waitFor();
+  assert.match(await embedded.evaluate(() => window.lastRequest.params.fields), /(?:,|^)Lead_Priority(?:,|$)/);
   assert.equal(await embedded.evaluate(() => window.queryCount), 1);
   await frame.getByRole('link', { name: 'Daily Operations', exact: true }).click();
   await frame.getByRole('heading', { name: 'CRM handoff board' }).waitFor();
@@ -357,6 +475,24 @@ test('Embedded Home loads automatically, supports Refresh and Retry, and keeps l
   const leadSource = frame.getByRole('combobox', { name: 'Lead source' });
   await leadSource.selectOption({ label: 'Fixture Website' });
   assert.equal(await frame.locator('[data-metric="unassigned"] strong').innerText(), '1');
+  await frame.getByRole('button', { name: 'Request dealer follow-up' }).tap();
+  const request = frame.getByRole('dialog', { name: 'Request dealer follow-up' });
+  await request.getByRole('checkbox', { name: 'Select all eligible dealers' }).check();
+  await request.getByRole('button', { name: 'Preview emails' }).click();
+  await request.getByRole('region', { name: 'Email drafts' }).getByText('Fixture dealer desk', { exact: true }).waitFor();
+  assert.ok((await request.boundingBox()).width <= 320);
+  assert.equal(await embedded.evaluate(() => window.queryCount), 1);
+  assert.equal(await embedded.evaluate(() => window.dispatches), undefined);
+  await request.getByLabel('Send to').selectOption('manager');
+  await request.getByRole('button', { name: 'Check recipients' }).click();
+  await request.getByRole('region', { name: 'Verified email recipients' }).getByText('manager@example.test').waitFor();
+  await request.getByRole('button', { name: 'Confirm and send test email' }).click();
+  await request.getByRole('region', { name: 'Request results' }).getByText('Accepted by Zoho').waitFor();
+  assert.deepEqual(await embedded.evaluate(() => window.dispatches), ['preview', 'send']);
+  await request.getByRole('button', { name: 'Open request 1234567890123456795' }).click();
+  assert.deepEqual(await embedded.evaluate(() => window.openedRecord),
+    { Entity: 'PH_Dealer_Escalations', RecordID: '1234567890123456795' });
+  await request.getByRole('button', { name: 'Close' }).tap();
   await review.click();
   await detail.getByRole('button', { name: 'Open Lead in CRM' }).click();
   assert.deepEqual(await embedded.evaluate(() => window.openedRecord), { Entity: 'Leads', RecordID: '1234567890123456791' });

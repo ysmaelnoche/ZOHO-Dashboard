@@ -1,0 +1,6 @@
+{
+  "router": [{ "path": "/", "action": "ph_dealer_escalation" }],
+  "connector": [],
+  "name": "ph_dealer_escalation",
+  "type": 0
+}
