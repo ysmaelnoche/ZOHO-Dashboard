@@ -147,6 +147,7 @@ test('Local dealer preview is phone-sized, labelled as demo, and filters like th
   assert.equal(await page.locator('#lanes > section').count(), 3);
   const laneCount = name => page.locator('#lanes > section.lane-' + name + ' .lane-count').textContent();
   assert.deepEqual([await laneCount('action'), await laneCount('progress'), await laneCount('sold')], ['5 · 2 critical', '3', '3']);
+  assert.equal(await page.locator('.lane-breakdown').textContent(), '2 new to contact · 2 follow-ups due · 1 need a next date');
   assert.equal(await page.locator('#lanes').getByText('Sample Lead 8', { exact: true }).count(), 0);
   await page.locator('#lead-search').fill('lead 1');
   assert.equal(await page.locator('#match-count').textContent(), '4 matching leads');

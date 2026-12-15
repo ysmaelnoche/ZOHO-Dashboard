@@ -202,3 +202,4 @@ select, input { min-width: 0; }
   .queue-tools { grid-template-columns: minmax(0, 420px) minmax(0, 1fr); }
   #match-count { grid-column: auto; }
 }
+.lane-breakdown { flex-basis: 100%; color: var(--ink); font-size: 12px; font-weight: 650; }

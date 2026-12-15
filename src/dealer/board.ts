@@ -22,6 +22,9 @@ const tasks: Record<Task, [string, string]> = {
   'no-date': ['No follow-up date', 'Update the lead when anything changes.'],
   sold: ['Sold', 'Your customer.'],
 };
+const actionParts: Partial<Record<Task, string>> = {
+  'first-contact': 'new to contact', 'follow-up': 'follow-ups due', flagged: 'flagged', 'set-date': 'need a next date',
+};
 const reasonLabels = new Map([
   ['First Contact Overdue', 'First contact is overdue'], ['Follow-up Overdue', 'Follow-up is overdue'],
   ['Assistance Needed', 'Needs help'], ['Invalid Contact', 'Invalid contact details'], ['Sale Verification', 'Sale needs checking'],
@@ -111,6 +114,9 @@ export class DealerBoard {
       const from = Math.min(this.pages[lane] * pageSize, Math.max(0, matching.length - 1));
       const visible = matching.slice(from, from + pageSize);
       const critical = matching.filter(row => row.critical).length;
+      const breakdown = lane === 'action' && matching.length ? (Object.keys(actionParts) as Task[])
+        .map(task => [matching.filter(row => row.task === task).length, actionParts[task]] as const)
+        .filter(([count]) => count > 0).map(([count, words]) => count + ' ' + words).join(' · ') : '';
       const pageButton = (step: number, word: string, disabled: boolean) =>
         '<button type="button" data-lane="' + lane + '" data-step="' + step + '" aria-label="' + word + ' leads for ' + escape(label) + '"' +
         (disabled ? ' disabled' : '') + '>' + word + '</button>';
@@ -122,7 +128,8 @@ export class DealerBoard {
       return '<section class="lane-' + lane + '" aria-labelledby="lane-' + lane + '"><header class="lane-head"><h3 id="lane-' + lane + '">' +
         escape(label) + '</h3><span class="lane-count">' + matching.length +
         (critical ? ' · <strong class="critical-text">' + critical + ' critical</strong>' : '') + '</span>' +
-        '<small class="lane-note">' + escape(note) + '</small></header>' + content + '</section>';
+        '<small class="lane-note">' + escape(note) + '</small>' +
+        (breakdown ? '<small class="lane-breakdown">' + escape(breakdown) + '</small>' : '') + '</header>' + content + '</section>';
     }).join('');
     if (focus) {
       const target = document.querySelector<HTMLElement>(focus);
