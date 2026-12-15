@@ -3,65 +3,101 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TVS PH | My leads today</title>
+  <title>TVS PH | My dealer dashboard</title>
   <link rel="stylesheet" href="./styles/dealer.css">
+  <script defer src="./assets/chart.js"></script>
   <script type="module" src="./js/dealer/main.js"></script>
 </head>
 <body class="dealer-board">
-  <a class="skip" href="#actions">Skip to next actions</a>
+  <a class="skip" href="#queue">Skip to work queue</a>
   <header class="topbar">
     <p class="brand">TVS Motor PH · Dealer</p>
+    <nav class="anchors" aria-label="Sections">
+      <a href="#performance">Performance</a><a href="#queue">Work queue</a><a href="#results">Results</a><a href="#customers">Customers</a>
+    </nav>
     <span id="environment" class="badge" hidden></span>
   </header>
   <main class="page">
     <section class="intro" aria-labelledby="title">
-      <h1 id="title">My leads today</h1>
+      <h1 id="title">My dealer dashboard</h1>
       <p id="who" class="muted" hidden></p>
+      <form id="filters" class="filters" aria-label="Report filters">
+        <label>Reporting period<select id="period">
+          <option value="7">Last 7 days</option><option value="1">Today</option><option value="30">Last 30 days</option>
+          <option value="this-month">This month</option><option value="last-month">Last month</option>
+          <option value="month">Choose month</option><option value="range">Custom range</option>
+          <option value="all">All time</option>
+        </select></label>
+        <label id="month-field" hidden>Month<input id="month" type="month"></label>
+        <label id="start-field" hidden>From<input id="start" type="date"></label>
+        <label id="end-field" hidden>Through<input id="end" type="date"></label>
+        <label>Lead source<select id="source" disabled><option value="">All sources</option></select></label>
+        <button type="button" id="refresh" class="button">Refresh</button>
+      </form>
+      <p id="date-error" class="critical-text" role="status" hidden>Choose a valid Manila date range ending today or earlier.</p>
       <div class="status-row">
         <p id="message" role="status">Loading…</p>
         <p id="updated" class="muted" hidden></p>
-        <button type="button" id="refresh" class="button">Refresh</button>
       </div>
       <details id="read-error" hidden><summary>Error details</summary><p id="error-message"></p></details>
     </section>
 
-    <section id="crm-notice" class="notice" hidden aria-labelledby="crm-notice-title">
+    <section id="crm-notice" class="panel" hidden aria-labelledby="crm-notice-title">
       <h2 id="crm-notice-title">This tab is for dealer portal users</h2>
-      <p>You are signed in to CRM as a staff user, so your own leads are not loaded here. Dealers see only the leads assigned to them in the portal.</p>
+      <p>You are signed in to CRM as a staff user, so no CRM leads are loaded here. Dealers see only the leads assigned to them in the portal.</p>
       <button type="button" id="preview" class="button">Show sample data</button>
     </section>
 
     <div id="skeleton" class="skeleton" aria-hidden="true" hidden><span></span><span></span><span></span><span></span><i></i><i></i></div>
 
     <div id="content" hidden>
-      <section aria-label="Today at a glance">
-        <ul id="metrics" class="metrics"></ul>
+      <section id="performance" class="panel" aria-labelledby="performance-title" tabindex="-1">
+        <header class="panel-head"><h2 id="performance-title">My performance</h2><p class="muted" id="performance-scope"></p></header>
+        <dl id="kpis" class="kpis"></dl>
       </section>
 
-      <section id="actions" class="panel" aria-labelledby="actions-title" tabindex="-1">
-        <header class="panel-head">
-          <h2 id="actions-title">Next actions</h2>
-          <p class="muted">Most urgent first. Update each lead in the Leads tab after you contact the customer.</p>
-        </header>
-        <div class="chips" role="group" aria-label="Show">
-          <button type="button" class="chip" data-filter="all" aria-pressed="true">All</button>
-          <button type="button" class="chip" data-filter="late" aria-pressed="false">Overdue</button>
-          <button type="button" class="chip" data-filter="today" aria-pressed="false">Today</button>
+      <section id="queue" class="panel" aria-labelledby="queue-title" tabindex="-1">
+        <header class="panel-head"><h2 id="queue-title">My work queue</h2>
+          <p class="muted">Your leads that need action or are being checked, across all dates. Critical means overdue or flagged by Central CRM.</p></header>
+        <div class="queue-tools">
+          <label class="queue-search">Find a lead<input type="search" id="lead-search" placeholder="Search by name" autocomplete="off"></label>
+          <label>Issue type<select id="issue"></select></label>
+          <label>Sort by<select id="task-sort"><option value="priority">Priority</option><option value="deadline">Due date</option></select></label>
+          <button type="button" class="chip" id="critical-only" aria-pressed="false">Critical only</button>
+          <p id="match-count" class="muted" role="status"></p>
         </div>
-        <ol id="action-list" class="actions"></ol>
-        <p id="open-status" class="muted" role="status"></p>
+        <div class="lanes" id="lanes"></div>
       </section>
 
-      <section class="panel" aria-labelledby="status-title">
-        <header class="panel-head">
-          <h2 id="status-title">My leads by latest update</h2>
-          <p class="muted" id="status-note"></p>
-        </header>
-        <ul id="status-list" class="bars"></ul>
+      <section id="activity" class="panel activity-panel" aria-labelledby="activity-title" tabindex="-1">
+        <div id="activity-heading"></div>
+        <div id="activity-chart"></div>
+        <div id="activity-table"></div>
+      </section>
+
+      <section id="results" class="panel" aria-labelledby="results-title" tabindex="-1">
+        <header class="panel-head"><h2 id="results-title">What happened to my leads</h2><p class="muted" id="results-scope"></p></header>
+        <div class="results-grid">
+          <div><h3>Sales stage now</h3><ul id="stages" class="bars"></ul></div>
+          <div><h3>My latest follow-up result</h3><ul id="outcomes" class="bars"></ul></div>
+        </div>
+        <h3>Lead sources</h3>
+        <div id="sources"></div>
+      </section>
+
+      <section id="customers" class="panel" aria-labelledby="customers-title" tabindex="-1">
+        <header class="panel-head"><h2 id="customers-title">My customers</h2><p class="muted" id="customers-note"></p></header>
+        <ul id="customer-list" class="record-list"></ul>
+        <div id="customer-pager" class="pagination"></div>
       </section>
 
       <p id="hidden-fields" class="muted small" hidden></p>
     </div>
+
+    <dialog id="detail" aria-labelledby="detail-title">
+      <div class="dialog-top"><h2 id="detail-title"></h2><form method="dialog"><button class="chip">Close</button></form></div>
+      <div id="detail-body"></div>
+    </dialog>
   </main>
 </body>
 </html>

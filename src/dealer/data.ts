@@ -1,133 +1,74 @@
-import { manilaDay } from '../data/manila.js';
-
-/** One lead as the signed-in dealer can see it in the CRM portal. */
-export interface DealerLead {
-  id: string;
-  name: string | null;
-  created: number;
-  dealerId: string | null;
-  workflow: string | null;
-  stage: string | null;
-  outcome: string | null;
-  priority: string | null;
-  nextDue: number | null;
-  firstUpdate: number | null;
-  firstDue: number | null;
-  lastFollowUp: number | null;
-  modified: number | null;
-}
+import type { Lead } from '../data/dashboard.js';
+import { summarizeExecutive } from '../data/executive.js';
+import { liveSettings } from '../live-settings.js';
 
 export interface DealerSnapshot {
-  leads: readonly DealerLead[];
+  leads: readonly Lead[];
   asOf: number;
   /** Requested fields the portal profile did not return. Their rules fall back as documented. */
   hiddenFields: readonly string[];
 }
 
-/** Supplied PH picklist labels (docs/CRM_METADATA_CHECKLIST.md). */
-export const dealerPolicy = {
-  closedWorkflow: 'Closed',
-  closedStages: ['Sold', 'Not Sold', 'Lost'],
-  doneOutcomes: ['Not Interested', 'Invalid Contact', 'Sale Reported'],
-  contactedOutcomes: ['Contacted - Interested', 'Contacted - Follow-up Needed'],
-  saleOutcome: 'Sale Reported',
-  soldStage: 'Sold',
-  outcomeOrder: ['No Answer', 'Contacted - Interested', 'Contacted - Follow-up Needed', 'Need Assistance',
-    'Sale Reported', 'Not Interested', 'Invalid Contact'],
-  /** First-contact target when the lead has no recorded SLA due time. */
-  firstContactMs: 60 * 60 * 1000,
-  upcomingDays: 7,
-} as const;
+export const policy = liveSettings.policy;
+/** First-contact target when a lead has no recorded PH First Contact SLA Due. */
+export const firstContactMs = 60 * 60 * 1000;
+const soldStage = 'Sold';
+const lostStages = ['Not Sold', 'Lost'];
+const saleReported = 'Sale Reported';
 
-export type ActionKind = 'first-late' | 'follow-late' | 'first-due' | 'follow-today' | 'no-next-date' | 'upcoming';
-
-export interface NextAction {
-  lead: DealerLead;
-  kind: ActionKind;
-  due: number | null;
-  late: boolean;
-}
-
-const actionRank: Record<ActionKind, number> = {
-  'first-late': 0, 'follow-late': 1, 'first-due': 2, 'follow-today': 3, 'no-next-date': 4, upcoming: 5,
+export const firstContactDue = (lead: Lead) => lead.firstDue ?? lead.created + firstContactMs;
+const median = (values: number[]) => {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
 };
 
-export const actionLabel: Record<ActionKind, string> = {
-  'first-late': 'First contact is past the 1-hour target',
-  'follow-late': 'Follow-up is overdue',
-  'first-due': 'Make first contact',
-  'follow-today': 'Follow-up due today',
-  'no-next-date': 'Interested: set the next follow-up date',
-  upcoming: 'Upcoming follow-up',
-};
+type Window = Parameters<typeof summarizeExecutive>[3];
 
-const has = (list: readonly string[], value: string | null) => value !== null && list.includes(value);
-
-export function isOpen(lead: DealerLead) {
-  return lead.workflow !== dealerPolicy.closedWorkflow && !has(dealerPolicy.closedStages, lead.stage) &&
-    !has(dealerPolicy.doneOutcomes, lead.outcome);
-}
-
-export function isSale(lead: DealerLead) {
-  return lead.outcome === dealerPolicy.saleOutcome || lead.stage === dealerPolicy.soldStage;
-}
-
-export function summarizeDealer(leads: readonly DealerLead[], asOf: number) {
-  const today = manilaDay(asOf);
-  const month = today.slice(0, 7);
-  const upcomingLimit = Date.parse(today + 'T00:00:00+08:00') + (dealerPolicy.upcomingDays + 1) * 86_400_000;
-  const metrics = {
-    total: leads.length, open: 0, newToday: 0, notContacted: 0, pastTarget: 0,
-    followOverdue: 0, followToday: 0, noNextDate: 0, salesThisMonth: 0,
-  };
-  const actions: NextAction[] = [];
-  const outcomes = new Map<string, number>();
-
-  for (const lead of leads) {
-    const outcomeLabel = lead.outcome ?? 'No update yet';
-    outcomes.set(outcomeLabel, (outcomes.get(outcomeLabel) ?? 0) + 1);
-    if (manilaDay(lead.created) === today) metrics.newToday++;
-    if (isSale(lead) && manilaDay(lead.lastFollowUp ?? lead.modified ?? lead.created).slice(0, 7) === month) {
-      metrics.salesThisMonth++;
-    }
-    if (!isOpen(lead)) continue;
-    metrics.open++;
-
-    const contacted = lead.firstUpdate !== null || lead.lastFollowUp !== null || lead.outcome !== null;
-    if (!contacted) {
-      metrics.notContacted++;
-      const due = lead.firstDue ?? lead.created + dealerPolicy.firstContactMs;
-      const late = due < asOf;
-      if (late) metrics.pastTarget++;
-      actions.push({ lead, kind: late ? 'first-late' : 'first-due', due, late });
-      continue;
-    }
-    const due = lead.nextDue;
-    if (due === null) {
-      if (has(dealerPolicy.contactedOutcomes, lead.outcome)) {
-        metrics.noNextDate++;
-        actions.push({ lead, kind: 'no-next-date', due: null, late: false });
+/**
+ * The dealer's own performance for leads received in the selected window. Built on the
+ * Executive Overview calculation (same period rules, cohorts and prior-period comparison),
+ * plus first-contact timing and sales conversion for one dealer.
+ */
+export function summarizePerformance(leads: readonly Lead[], asOf: number, window: Exclude<Window, number>) {
+  const executive = summarizeExecutive(leads, policy, asOf, window);
+  const measure = (rows: typeof executive.cohort) => {
+    let due = 0;
+    let onTime = 0;
+    const minutes: number[] = [];
+    let sold = 0;
+    let lost = 0;
+    let awaitingCheck = 0;
+    for (const { lead, first } of rows) {
+      const target = firstContactDue(lead);
+      if (first !== null) minutes.push(Math.max(0, Math.round((first - lead.created) / 60000)));
+      // A lead still in Central Review is not yet the dealer's to contact, so it is not counted as due.
+      const waiting = first === null && lead.workflow === policy.reviewStage;
+      if (first !== null || (target <= asOf && !waiting)) {
+        due++;
+        if (first !== null && first <= target) onTime++;
       }
-      continue;
+      if (lead.stage === soldStage) sold++;
+      else if (lead.stage !== null && lostStages.includes(lead.stage)) lost++;
+      else if (lead.outcome === saleReported) awaitingCheck++;
     }
-    if (due < asOf) {
-      metrics.followOverdue++;
-      actions.push({ lead, kind: 'follow-late', due, late: true });
-    } else if (manilaDay(due) === today) {
-      metrics.followToday++;
-      actions.push({ lead, kind: 'follow-today', due, late: false });
-    } else if (due < upcomingLimit) {
-      actions.push({ lead, kind: 'upcoming', due, late: false });
-    }
+    return { received: rows.length, due, onTime, medianMinutes: median(minutes), contacted: minutes.length, sold, lost, awaitingCheck };
+  };
+  const current = measure(executive.cohort);
+  const previous = executive.activity.previous ? measure(executive.previousCohort) : null;
+  const soldBySource = new Map<string | null, number>();
+  for (const { lead } of executive.cohort) {
+    if (lead.stage === soldStage) soldBySource.set(lead.source, (soldBySource.get(lead.source) ?? 0) + 1);
   }
-
-  actions.sort((a, b) => actionRank[a.kind] - actionRank[b.kind] ||
-    (a.due ?? a.lead.created) - (b.due ?? b.lead.created) || a.lead.id.localeCompare(b.lead.id));
-  const order = dealerPolicy.outcomeOrder as readonly string[];
-  const byOutcome = [...outcomes].map(([label, count]) => ({ label, count })).sort((a, b) => {
-    const rank = (label: string) => label === 'No update yet' ? -1 : order.includes(label) ? order.indexOf(label) : order.length;
-    return rank(a.label) - rank(b.label) || a.label.localeCompare(b.label);
-  });
-  return { metrics, actions, byOutcome, today };
+  const sources = executive.sources.filter(row => row.current > 0)
+    .map(row => ({ source: row.source, received: row.current, sold: soldBySource.get(row.source) ?? 0 }));
+  return { current, previous, executive, sources };
 }
-export type DealerReport = ReturnType<typeof summarizeDealer>;
+export type DealerPerformance = ReturnType<typeof summarizePerformance>;
+
+/** Customers: the dealer's leads that Central CRM has verified as Sold, newest sale report first. */
+export function customers(leads: readonly Lead[]) {
+  return leads.filter(lead => lead.stage === soldStage)
+    .sort((a, b) => (b.lastFollowUp ?? b.created) - (a.lastFollowUp ?? a.created) || a.id.localeCompare(b.id));
+}

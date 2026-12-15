@@ -50,6 +50,6 @@ Close Home to leave the widget, since reloading starts another read. To roll bac
 
 To rebuild both widgets locally, run `npm run typecheck`, `npm test`, `npm run validate`, and `npm run pack`. [ZET commands](https://www.zoho.com/crm/developer/docs/widgets/install-cli.html)
 
-The dealer portal web tab (**My leads today**) is a separate package, `dist/TVS-PH-Dealer-Portal.zip`. See [Dealer portal dashboard](docs/DEALER_PORTAL_DASHBOARD.md) for its data rules, test results and install steps.
+The dealer portal web tab (**My dealer dashboard**: Handoff Board lanes, Executive period filters, own performance and customers) is a separate package, `dist/TVS-PH-Dealer-Portal.zip`. See [Dealer portal dashboard](docs/DEALER_PORTAL_DASHBOARD.md) for its data rules, test results and install steps.
 
 See [architecture and metric definitions](docs/ARCHITECTURE.md) and the [original project brief](docs/PROJECT_BRIEF.md).

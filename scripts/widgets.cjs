@@ -17,8 +17,10 @@ const editions = {
   // Dealer portal web tab: its own page and modules, none of the Central CRM report code.
   dealer: { name: 'TVS-PH-Dealer-Portal', html: 'dealer.html', standalone: true, modules: [
     'styles/dealer.css', 'assets/manrope.woff2', 'assets/manrope-license.txt',
-    'js/config.js', 'js/data/manila.js', 'js/ui/common.js',
-    'js/dealer/main.js', 'js/dealer/data.js', 'js/dealer/zoho.js', 'js/dealer/mock.js',
+    'assets/chart.js', 'assets/chart-license.txt', 'assets/chart-color-license.txt',
+    'js/config.js', 'js/live-settings.js', 'js/data/manila.js', 'js/data/dashboard.js', 'js/data/executive.js',
+    'js/ui/common.js', 'js/ui/activity-chart.js',
+    'js/dealer/main.js', 'js/dealer/board.js', 'js/dealer/data.js', 'js/dealer/zoho.js', 'js/dealer/mock.js',
   ] },
 };
 const sharedAssets = [

@@ -1,6 +1,11 @@
 import { environment } from '../config.js';
-import { byId, escape } from '../ui/common.js';
-import { actionLabel, summarizeDealer, type DealerReport, type DealerSnapshot, type NextAction } from './data.js';
+import type { Lead } from '../data/dashboard.js';
+import { executiveWindow } from '../data/executive.js';
+import { manilaDay } from '../data/manila.js';
+import { ActivityChart } from '../ui/activity-chart.js';
+import { byId, escape, table, when } from '../ui/common.js';
+import { DealerBoard, leadName, reviewButton } from './board.js';
+import { customers, firstContactDue, policy, summarizePerformance, type DealerPerformance, type DealerSnapshot } from './data.js';
 
 type OpenLead = (id: string) => Promise<unknown>;
 
@@ -14,93 +19,240 @@ const skeleton = byId('skeleton');
 const content = byId('content');
 const notice = byId('crm-notice');
 const banner = byId('environment');
-const actionList = byId('action-list');
-const openStatus = byId('open-status');
-const chips = Array.from(document.querySelectorAll<HTMLButtonElement>('.chip'));
+const filters = byId<HTMLFormElement>('filters');
+const period = byId<HTMLSelectElement>('period');
+const source = byId<HTMLSelectElement>('source');
+const month = byId<HTMLInputElement>('month');
+const start = byId<HTMLInputElement>('start');
+const end = byId<HTMLInputElement>('end');
+const dateError = byId('date-error');
+const detail = byId<HTMLDialogElement>('detail');
 
-let report: DealerReport | undefined;
+const board = new DealerBoard();
+const trend = new ActivityChart(byId('activity-chart'));
+let snapshot: DealerSnapshot | undefined;
 let openLead: OpenLead | undefined;
-let filter: 'all' | 'late' | 'today' = 'all';
 let loading = false;
-let asOfTime = 0;
+let customerPage = 0;
+const customerPageSize = 10;
 
-const clock = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
+const counts = new Intl.NumberFormat('en-PH');
+const percent = new Intl.NumberFormat('en-PH', { style: 'percent', maximumFractionDigits: 0 });
+const date = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' });
+const fullDate = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric' });
 const dayClock = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' });
-const dateOnly = (time: number) => day.format(time);
+const range = (from: number, to: number, compact = false) => {
+  const first = fullDate.format(from);
+  const last = fullDate.format(to);
+  if (first === last) return compact ? date.format(from) : first;
+  return compact ? date.format(from) + ' – ' + date.format(to) : first + ' – ' + last;
+};
+const plural = (count: number, one: string, many = one + 's') => counts.format(count) + ' ' + (count === 1 ? one : many);
+const duration = (minutes: number) => {
+  if (minutes < 60) return minutes + ' min';
+  if (minutes < 1440) {
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return hours + ' h' + (rest ? ' ' + rest + ' min' : '');
+  }
+  return (Math.round(minutes / 144) / 10) + ' days';
+};
+const change = (value: number, previous: number) => {
+  const difference = value - previous;
+  return difference === 0 ? 'Same as prior period' :
+    counts.format(Math.abs(difference)) + (difference > 0 ? ' more' : ' fewer') + ' than prior period';
+};
+const rate = (part: number, whole: number) => whole ? part / whole : null;
 
-function dueText(action: NextAction, asOf: number) {
-  if (action.due === null) return 'No next date set';
-  const sameDay = dateOnly(action.due) === dateOnly(asOf);
-  const label = sameDay ? 'today ' + clock.format(action.due) : dayClock.format(action.due);
-  if (!action.late) return 'Due ' + label;
-  const minutes = Math.max(1, Math.round((asOf - action.due) / 60000));
-  const late = minutes < 60 ? minutes + ' min' : minutes < 1440 ? Math.round(minutes / 60) + ' h' : Math.round(minutes / 1440) + ' d';
-  return late + ' late · was due ' + label;
+const sourceOption = (value: string | null) => value === null ? 'missing' : 'value:' + value;
+const sourceLabel = (value: string | null) => value ?? 'Not recorded';
+
+function configureSourceFilter(leads: readonly Lead[]) {
+  const previous = source.value;
+  const values = new Set(leads.map(lead => lead.source));
+  const recorded = [...values].filter((value): value is string => value !== null).sort((a, b) => a.localeCompare(b));
+  const options = [new Option('All sources', ''), ...recorded.map(value => new Option(value, sourceOption(value)))];
+  if (values.has(null)) options.push(new Option('Not recorded', sourceOption(null)));
+  source.replaceChildren(...options);
+  source.value = options.some(option => option.value === previous) ? previous : '';
+  source.disabled = options.length === 1;
 }
 
-function renderMetrics(current: DealerReport) {
-  const { metrics } = current;
-  const tiles: [string, number, string, string][] = [
-    ['New today', metrics.newToday, 'Leads received today', ''],
-    ['Not yet contacted', metrics.notContacted,
-      metrics.pastTarget ? metrics.pastTarget + ' past the 1-hour target' : 'All within the 1-hour target',
-      metrics.pastTarget ? 'critical' : ''],
-    ['Follow-ups overdue', metrics.followOverdue, 'Next action date has passed', metrics.followOverdue ? 'critical' : ''],
-    ['Follow-ups due today', metrics.followToday, 'Still due later today', metrics.followToday ? 'warning' : ''],
-    ['Sales this month', metrics.salesThisMonth, 'Sale reported or marked Sold', ''],
+/** Same period rules as the Executive Overview filters. */
+function reportWindow(leads: readonly Lead[], asOf: number) {
+  const mode = period.value;
+  const today = manilaDay(asOf);
+  byId('month-field').hidden = mode !== 'month';
+  byId('start-field').hidden = byId('end-field').hidden = mode !== 'range';
+  month.max = today.slice(0, 7);
+  start.max = end.max = today;
+  if (!month.value) month.value = month.max;
+  if (!start.value) start.value = today.slice(0, 7) + '-01';
+  if (!end.value) end.value = today;
+  const window = executiveWindow(asOf, mode, mode === 'month' ? month.value : start.value, end.value, leads);
+  dateError.hidden = Boolean(window);
+  return window;
+}
+
+interface Kpi { name: string; value: string; note: string; tone?: 'critical' | 'warning' | '' }
+
+function renderKpis(report: DealerPerformance) {
+  const { current, previous } = report;
+  const onTime = rate(current.onTime, current.due);
+  const priorOnTime = previous ? rate(previous.onTime, previous.due) : null;
+  const points = onTime !== null && priorOnTime !== null ? Math.round((onTime - priorOnTime) * 100) : null;
+  const soldRate = rate(current.sold, current.received);
+  const totals = report.executive.totals;
+  const kpis: Kpi[] = [
+    { name: 'Leads received', value: counts.format(current.received),
+      note: previous ? change(current.received, previous.received) : 'All time' },
+    { name: 'First contact within target', value: onTime === null ? '–' : percent.format(onTime),
+      note: current.due ? current.onTime + ' of ' + plural(current.due, 'lead') + ' due for first contact' +
+        (points === null ? '' : ' · ' + (points === 0 ? 'same as' : Math.abs(points) + ' pts ' + (points > 0 ? 'better than' : 'lower than')) + ' prior period') :
+        'No leads due for first contact yet',
+      tone: onTime !== null && onTime < 0.8 ? 'warning' : '' },
+    { name: 'Typical time to first contact', value: current.medianMinutes === null ? '–' : duration(current.medianMinutes),
+      note: current.contacted ? 'Median of ' + plural(current.contacted, 'contacted lead') +
+        (previous?.medianMinutes != null ? ' · prior period ' + duration(previous.medianMinutes) : '') : 'No first contact recorded yet' },
+    { name: 'Follow-ups in progress', value: counts.format(totals.followUps),
+      note: totals.overdueFollowUps || totals.missingNextAction ?
+        [totals.overdueFollowUps ? totals.overdueFollowUps + ' overdue' : '', totals.missingNextAction ? totals.missingNextAction + ' without a next date' : '']
+          .filter(Boolean).join(' · ') : 'All have a next follow-up date on time',
+      tone: totals.overdueFollowUps ? 'critical' : totals.missingNextAction ? 'warning' : '' },
+    { name: 'Sold', value: counts.format(current.sold),
+      note: (soldRate === null ? 'No leads received' : percent.format(soldRate) + ' of leads received') +
+        (current.awaitingCheck ? ' · ' + plural(current.awaitingCheck, 'sale report') + ' being checked' : '') +
+        (previous ? ' · ' + change(current.sold, previous.sold) : '') },
   ];
-  byId('metrics').innerHTML = tiles.map(([name, value, note, tone]) =>
-    '<li class="metric ' + tone + '"><span class="metric-name">' + escape(name) + '</span><strong>' + value +
-    '</strong><span class="metric-note">' + escape(note) + '</span></li>').join('');
+  byId('kpis').innerHTML = kpis.map(kpi => '<div class="kpi' + (kpi.tone ? ' ' + kpi.tone : '') + '"><dt>' + escape(kpi.name) +
+    '</dt><dd><strong>' + escape(kpi.value) + '</strong><span>' + escape(kpi.note) + '</span></dd></div>').join('');
 }
 
-function renderActions(current: DealerReport, asOf: number) {
-  const visible = current.actions.filter(action =>
-    filter === 'all' ? true : filter === 'late' ? action.late : action.due !== null && dateOnly(action.due) === current.today);
-  for (const chip of chips) chip.setAttribute('aria-pressed', String(chip.dataset.filter === filter));
-  if (!visible.length) {
-    actionList.innerHTML = '<li class="empty">' + (current.actions.length ? 'Nothing in this filter.' : 'No actions waiting. Nice work.') + '</li>';
+function renderActivity(report: DealerPerformance) {
+  const { activity } = report.executive;
+  const grouped = activity.buckets.some(bucket => date.format(bucket.start) !== date.format(bucket.end));
+  byId('activity-heading').innerHTML = '<h2 id="activity-title">New leads and my first updates</h2><p>' +
+    escape(range(activity.start, activity.end)) + (grouped ? ' · grouped by week' : ' · by day') + '</p>';
+  const hasActivity = activity.current.created > 0 || activity.current.updates > 0;
+  byId('activity-chart').hidden = !hasActivity;
+  if (hasActivity) {
+    trend.render(activity.buckets.map(bucket => ({ label: range(bucket.start, bucket.end, true),
+      created: bucket.created, updates: bucket.updates })), grouped);
+  }
+  byId('activity-table').innerHTML = hasActivity ? '<details class="chart-data"><summary>Show counts by date</summary>' +
+    table('Activity by date', ['Date', 'New leads', 'First updates'], activity.buckets.map(bucket =>
+      [range(bucket.start, bucket.end), counts.format(bucket.created), counts.format(bucket.updates)])) + '</details>' +
+    '<p class="small activity-note">First updates count leads received in this period whose first update was also recorded in it.</p>' :
+    '<p class="empty">No new leads or first updates in the selected period.</p>';
+}
+
+function bars(rows: readonly { label: string; count: number }[], empty: string) {
+  const visible = rows.filter(row => row.count > 0);
+  const max = Math.max(1, ...visible.map(row => row.count));
+  return visible.map(row => '<li><span class="bar-label">' + escape(row.label) + '</span><span class="bar-track" aria-hidden="true"><span style="width:' +
+    Math.round(row.count / max * 100) + '%"></span></span><strong>' + counts.format(row.count) + '</strong></li>').join('') ||
+    '<li class="empty">' + escape(empty) + '</li>';
+}
+
+function renderResults(report: DealerPerformance, scope: string) {
+  const { executive } = report;
+  byId('results-scope').textContent = scope + ' · where each lead stands now';
+  byId('stages').innerHTML = bars(executive.salesStages, 'No leads in this period.');
+  byId('outcomes').innerHTML = bars(executive.outcomes, 'No leads in this period.');
+  byId('sources').innerHTML = report.sources.length ? table('Lead sources', ['Source', 'Received', 'Sold', 'Sold rate'],
+    report.sources.map(row => [sourceLabel(row.source), counts.format(row.received), counts.format(row.sold),
+      percent.format(row.sold / row.received)])) : '<p class="empty">No leads in this period.</p>';
+}
+
+function renderCustomers(leads: readonly Lead[]) {
+  const list = customers(leads);
+  const pages = Math.max(1, Math.ceil(list.length / customerPageSize));
+  customerPage = Math.min(customerPage, pages - 1);
+  const from = customerPage * customerPageSize;
+  const visible = list.slice(from, from + customerPageSize);
+  byId('customers-note').textContent = plural(list.length, 'customer') +
+    ' · all time · leads Central CRM has verified as Sold. Open a customer to see their contact details.';
+  byId('customer-list').innerHTML = visible.map(lead => '<li><div><strong class="lead-name">' + escape(leadName(lead)) +
+    '</strong><span class="muted small">Lead received ' + escape(fullDate.format(lead.created)) +
+    (lead.lastFollowUp !== null ? ' · last update ' + escape(fullDate.format(lead.lastFollowUp)) : '') +
+    ' · ' + escape(sourceLabel(lead.source)) + '</span></div>' + reviewButton(lead) + '</li>').join('') ||
+    '<li class="empty">No sold customers yet. Leads appear here once Central CRM verifies the sale.</li>';
+  byId('customer-pager').innerHTML = list.length > customerPageSize ? '<span role="status">' + (from + 1) + '–' +
+    (from + visible.length) + ' of ' + list.length + '</span>' +
+    '<button type="button" class="chip" data-customers="-1"' + (customerPage === 0 ? ' disabled' : '') + '>Previous</button>' +
+    '<button type="button" class="chip" data-customers="1"' + (customerPage >= pages - 1 ? ' disabled' : '') + '>Next</button>' : '';
+}
+
+function render() {
+  if (!snapshot) {
+    reportWindow([], Date.now());
     return;
   }
-  actionList.innerHTML = visible.map(action => {
-    const tone = action.late ? 'critical' : action.kind === 'follow-today' || action.kind === 'first-due' ? 'warning' : '';
-    const lead = action.lead;
-    const details = [lead.outcome ?? 'No update yet', lead.priority ? lead.priority + ' priority' : null]
-      .filter(Boolean).join(' · ');
-    return '<li class="action ' + tone + '"><div><strong class="lead-name">' + escape(lead.name ?? 'Name unavailable') +
-      '</strong><span class="action-kind">' + escape(actionLabel[action.kind]) + '</span><span class="muted">' +
-      escape(dueText(action, asOf)) + '</span><span class="muted small">' + escape(details) + '</span></div>' +
-      (openLead ? '<button type="button" class="button quiet" data-open="' + escape(lead.id) + '">Open</button>' : '') + '</li>';
-  }).join('');
+  const { asOf } = snapshot;
+  const leads = source.value === '' ? snapshot.leads : snapshot.leads.filter(lead => sourceOption(lead.source) === source.value);
+  const sourceText = source.selectedOptions[0]?.textContent ?? 'All sources';
+  board.load(leads, asOf);
+  renderCustomers(leads);
+  const window = reportWindow(snapshot.leads, asOf);
+  for (const id of ['performance', 'activity', 'results']) byId(id).hidden = !window;
+  if (!window) return;
+  const report = summarizePerformance(leads, asOf, window);
+  const { activity } = report.executive;
+  const scope = (period.value === 'all' ? 'All time' : 'Leads received ' + range(activity.start, activity.end)) + ' · ' + sourceText;
+  byId('performance-scope').textContent = scope + (activity.previous ?
+    ' · compared with ' + range(activity.previous.start, activity.previous.end) : '');
+  renderKpis(report);
+  renderActivity(report);
+  renderResults(report, scope);
 }
 
-function renderStatus(current: DealerReport) {
-  const max = Math.max(1, ...current.byOutcome.map(row => row.count));
-  byId('status-note').textContent = current.metrics.total + (current.metrics.total === 1 ? ' lead' : ' leads') +
-    ' assigned to you · ' + current.metrics.open + ' still open';
-  byId('status-list').innerHTML = current.byOutcome.map(row =>
-    '<li><span class="bar-label">' + escape(row.label) + '</span><span class="bar-track" aria-hidden="true"><span style="width:' +
-    Math.round(row.count / max * 100) + '%"></span></span><strong>' + row.count + '</strong></li>').join('') ||
-    '<li class="empty">No leads assigned yet.</li>';
-}
-
-function show(snapshot: DealerSnapshot) {
-  report = summarizeDealer(snapshot.leads, snapshot.asOf);
-  renderMetrics(report);
-  renderActions(report, snapshot.asOf);
-  renderStatus(report);
-  const hidden = byId('hidden-fields');
-  hidden.hidden = !snapshot.hiddenFields.length;
-  hidden.textContent = snapshot.hiddenFields.length
-    ? 'Some lead fields are not visible to your portal profile (' + snapshot.hiddenFields.join(', ') + '). Counts that need them may be lower.' : '';
+function show(next: DealerSnapshot) {
+  snapshot = next;
+  customerPage = 0;
+  configureSourceFilter(next.leads);
+  filters.hidden = false;
   content.hidden = false;
+  render();
+  const hidden = byId('hidden-fields');
+  hidden.hidden = !next.hiddenFields.length;
+  hidden.textContent = next.hiddenFields.length
+    ? 'Some lead fields are not visible to your portal profile (' + next.hiddenFields.join(', ') + '). Counts that need them may be lower.' : '';
   const time = document.createElement('time');
-  time.dateTime = new Date(snapshot.asOf).toISOString();
-  time.textContent = dayClock.format(snapshot.asOf) + ' PHT';
+  time.dateTime = new Date(next.asOf).toISOString();
+  time.textContent = dayClock.format(next.asOf) + ' PHT';
   updated.replaceChildren('As of ', time);
   updated.hidden = false;
-  asOfTime = snapshot.asOf;
+}
+
+function field(label: string, value: string) {
+  return '<dt>' + escape(label) + '</dt><dd>' + escape(value) + '</dd>';
+}
+
+function review(id: string) {
+  const lead = snapshot?.leads.find(item => item.id === id);
+  if (!lead) return;
+  const row = board.rowFor(id);
+  const status = row ? board.describe(row) : null;
+  const first = lead.firstUpdate;
+  const target = firstContactDue(lead);
+  byId('detail-title').textContent = leadName(lead);
+  byId('detail-body').innerHTML = (status ? '<p class="detail-status' + (row?.critical ? ' critical-text' : '') + '"><strong>' +
+    escape(status.title) + '</strong> · ' + escape(status.action) + '</p>' : '') +
+    '<dl class="detail-fields">' +
+    (row ? field('Due', when(row.deadline)) : '') +
+    (status?.reason ? field('Why it needs attention', status.reason) : '') +
+    field('Sales stage', lead.stage ?? 'Not recorded') +
+    field('Latest update', lead.outcome ?? 'None yet') +
+    field('Priority', lead.priority === undefined ? 'Not visible' : lead.priority ?? 'Unrated') +
+    field('Lead source', sourceLabel(lead.source)) +
+    field('Received', when(lead.created)) +
+    (first === null && lead.workflow === policy.reviewStage ? '' : field('First contact target', when(target))) +
+    field('First update', first === null ? 'Not yet recorded' : when(first) + (first <= target ? ' · within target' : ' · after target')) +
+    field('Last follow-up', lead.lastFollowUp === null ? 'Not yet recorded' : when(lead.lastFollowUp)) +
+    field('Next follow-up', lead.nextDue === null ? 'Not set' : when(lead.nextDue)) +
+    '</dl>' + (openLead ? '<button type="button" class="button" data-open="' + escape(lead.id) + '">Open lead</button>' : '') +
+    '<p id="open-status" class="small" role="status"></p>';
+  if (!detail.open) detail.showModal();
 }
 
 async function loadDemo(text: string) {
@@ -131,17 +283,17 @@ async function load() {
     who.hidden = !user.name;
     if (!user.portal) {
       notice.hidden = false;
-      refresh.hidden = true;
+      filters.hidden = true;
       message.textContent = 'No leads loaded.';
       return;
     }
     banner.textContent = 'LIVE · READ ONLY';
     banner.hidden = false;
-    const snapshot = await readDealerLeads(options => sdk.CRM.API.getAllRecords(options));
+    const next = await readDealerLeads(options => sdk.CRM.API.getAllRecords(options));
     const record = sdk.CRM.UI?.Record;
     if (record?.open) openLead = id => record.open({ Entity: 'Leads', RecordID: id });
-    show(snapshot);
-    message.textContent = snapshot.leads.length ? 'Your leads are up to date.' : 'No leads are assigned to you yet.';
+    show(next);
+    message.textContent = next.leads.length ? 'Your leads are up to date.' : 'No leads are assigned to you yet.';
   } catch (error) {
     content.hidden = true;
     message.textContent = 'Could not load your leads. Try Refresh.';
@@ -154,28 +306,43 @@ async function load() {
   }
 }
 
-for (const chip of chips) chip.addEventListener('click', () => {
-  filter = (chip.dataset.filter as typeof filter) ?? 'all';
-  if (report) renderActions(report, asOfTime);
+filters.addEventListener('change', () => {
+  customerPage = 0;
+  render();
 });
-
-actionList.addEventListener('click', event => {
-  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-open]');
-  if (!button || !openLead) return;
-  openStatus.textContent = '';
-  openLead(button.dataset.open!).catch(() => {
-    openStatus.textContent = 'This lead could not be opened here. Find it in the Leads tab.';
-  });
-});
-
+filters.addEventListener('submit', event => event.preventDefault());
 refresh.addEventListener('click', () => void load());
 byId('preview').addEventListener('click', () => {
   notice.hidden = true;
   void loadDemo('Sample data only. These are not real leads.');
 });
+content.addEventListener('click', event => {
+  const target = event.target as Element;
+  const record = target.closest<HTMLButtonElement>('button[data-record]');
+  if (record) {
+    review(record.dataset.record!);
+    return;
+  }
+  const page = target.closest<HTMLButtonElement>('button[data-customers]');
+  if (page && snapshot) {
+    customerPage += Number(page.dataset.customers);
+    const leads = source.value === '' ? snapshot.leads : snapshot.leads.filter(lead => sourceOption(lead.source) === source.value);
+    renderCustomers(leads);
+    byId('customer-pager').querySelector<HTMLButtonElement>('button[data-customers="' + page.dataset.customers + '"]:not(:disabled)')?.focus();
+  }
+});
+detail.addEventListener('click', event => {
+  const button = (event.target as Element).closest<HTMLButtonElement>('button[data-open]');
+  if (!button || !openLead) return;
+  const status = detail.querySelector('#open-status');
+  openLead(button.dataset.open!).catch(() => {
+    if (status) status.textContent = 'This lead could not be opened here. Find it in the Leads tab.';
+  });
+});
 
 if (environment === 'inactive') {
   refresh.hidden = true;
+  filters.hidden = true;
   message.textContent = 'Open this tab in the dealer portal, or start the local synthetic preview.';
 } else {
   void load();

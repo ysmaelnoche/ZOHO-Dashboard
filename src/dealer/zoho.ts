@@ -1,4 +1,5 @@
-import type { DealerLead, DealerSnapshot } from './data.js';
+import type { Lead } from '../data/dashboard.js';
+import type { DealerSnapshot } from './data.js';
 
 // SDK 1.2 is the version the Dec 15 portal probe verified for portal users
 // (getCurrentUser, getAllRecords and COQL all ran inside the portal web tab).
@@ -10,9 +11,10 @@ const idPattern = /^[1-9]\d{0,24}$/;
 
 /** Fields the dashboard reads. Contact details (phone, email, address) are intentionally not used. */
 export const dealerFields = [
-  'Full_Name', 'Created_Time', 'Modified_Time', 'Assigned_PH_Dealer_Contact', 'PH_Workflow_Stage', 'Lead_Stage',
+  'Full_Name', 'Created_Time', 'Assigned_PH_Dealer_Contact', 'PH_Workflow_Stage', 'Lead_Stage', 'Lead_Source',
   'PH_Latest_Dealer_Outcome', 'Lead_Priority', 'Next_Action_Due', 'First_Dealer_Update_At',
-  'PH_First_Contact_SLA_Due', 'PH_Last_Dealer_Follow_up_At',
+  'PH_First_Contact_SLA_Due', 'PH_Last_Dealer_Follow_up_At', 'PH_Workflow_Enabled', 'PH_Attention_Required',
+  'PH_Attention_Reason',
 ] as const;
 
 export interface PortalUser { name: string | null; profile: string | null; role: string | null; portal: boolean }
@@ -84,7 +86,12 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null;
 }
 
-export function decodeDealerLead(record: JsonObject): DealerLead {
+/**
+ * Maps a portal record onto the same Lead shape the Central CRM dashboards use, so the
+ * Handoff Board and Executive calculations run unchanged. A field the portal profile hides
+ * falls back as noted and is reported in hiddenFields.
+ */
+export function decodeDealerLead(record: JsonObject): Lead {
   if (typeof record.id !== 'string' || !idPattern.test(record.id)) throw new Error('CRM returned an invalid lead ID.');
   const created = time(record.Created_Time, 'Created_Time');
   if (created === null) throw new Error('CRM omitted the lead creation time.');
@@ -93,14 +100,19 @@ export function decodeDealerLead(record: JsonObject): DealerLead {
     ([record.First_Name, record.Last_Name].filter(part => typeof part === 'string' && part.trim()).join(' ') || null);
   return {
     id: record.id, name: fullName, created,
-    dealerId: typeof lookup?.id === 'string' ? lookup.id : null,
+    dealer: typeof lookup?.id === 'string' && idPattern.test(lookup.id)
+      ? { id: lookup.id, name: typeof lookup.name === 'string' && lookup.name ? lookup.name : 'Your dealership' } : null,
     workflow: text(record.PH_Workflow_Stage), stage: text(record.Lead_Stage),
-    outcome: text(record.PH_Latest_Dealer_Outcome), priority: text(record.Lead_Priority),
+    outcome: text(record.PH_Latest_Dealer_Outcome),
+    priority: has(record, 'Lead_Priority') ? text(record.Lead_Priority) : undefined,
+    // Every lead in the dealer portal is a PH workflow lead; a hidden flag must not empty the board.
+    enabled: typeof record.PH_Workflow_Enabled === 'boolean' ? record.PH_Workflow_Enabled : true,
     nextDue: time(record.Next_Action_Due, 'Next_Action_Due'),
     firstUpdate: time(record.First_Dealer_Update_At, 'First_Dealer_Update_At'),
     firstDue: time(record.PH_First_Contact_SLA_Due, 'PH_First_Contact_SLA_Due'),
     lastFollowUp: time(record.PH_Last_Dealer_Follow_up_At, 'PH_Last_Dealer_Follow_up_At'),
-    modified: time(record.Modified_Time, 'Modified_Time'),
+    attention: record.PH_Attention_Required === true,
+    reason: text(record.PH_Attention_Reason), source: text(record.Lead_Source),
   };
 }
 
@@ -114,11 +126,11 @@ type GetAllRecords = Sdk12['CRM']['API']['getAllRecords'];
  */
 export async function readDealerLeads(getAllRecords: GetAllRecords): Promise<DealerSnapshot> {
   const asOf = Date.now();
-  const leads: DealerLead[] = [];
+  const leads: Lead[] = [];
   const seen = new Set<string>();
   const present = new Set<string>();
   const finish = (): DealerSnapshot => {
-    const dealers = new Set(leads.map(lead => lead.dealerId).filter(id => id !== null));
+    const dealers = new Set(leads.map(lead => lead.dealer?.id).filter(id => id !== undefined));
     if (dealers.size > 1) {
       throw new Error('Leads for more than one dealer were returned, so the dashboard is hidden. Please tell the Central CRM team.');
     }

@@ -1,8 +1,14 @@
-# Dealer portal dashboard ("My leads today")
+# Dealer portal dashboard ("My dealer dashboard")
 
-A phone-friendly, read-only daily view for each dealer, shown as a **widget web tab** inside the Zoho CRM client portal. Each dealer sees only their own queue. There are no other dealers, rankings or performance comparisons, which stay management-only. The CRM follow-up request feature is not part of this widget.
+A phone-friendly, read-only dashboard for each dealer, shown as a **widget web tab** inside the Zoho CRM client portal. Each dealer sees only their own leads. There are no other dealers, rankings or dealer comparisons: those stay management-only. The CRM "request a follow-up from the dealer" feature is deliberately not part of this widget.
 
 Source: `app/dealer.html`, `app/styles/dealer.css`, `src/dealer/`. Package: `npm run pack` produces `dist/TVS-PH-Dealer-Portal.zip` next to the two existing ZIPs. The Daily Operations and Executive Overview packages are unchanged. Local preview with synthetic data: `npm run dev`, then open `http://127.0.0.1:5000/app/dealer.html`.
+
+The dealer edition reuses the existing calculation code unchanged, so its numbers follow the same rules as the Central CRM dashboards:
+
+- the work queue uses `summarize()` from `src/data/dashboard.ts` (the Handoff Board);
+- the period filter and reports use `executiveWindow()` and `summarizeExecutive()` from `src/data/executive.ts` (the Executive Overview);
+- the activity chart uses `src/ui/activity-chart.ts`.
 
 ## How data access works (verified Dec 15, 2026)
 
@@ -10,39 +16,55 @@ A probe widget web tab was shown to the **TVS PH Dealer Pilot** portal group for
 
 The widget therefore:
 
-- loads the same SDK version the probe used (1.2) and reads Leads with `getAllRecords`, 200 per page, at most 10 pages. It applies no filter of its own and nothing in the URL selects a dealer;
+- loads the SDK version the probe used (1.2) and reads Leads with `getAllRecords`, 200 per page, at most 10 pages. It applies no dealer filter of its own and nothing in the URL selects a dealer;
 - loads **no CRM data** unless the signed-in role is `Portal User`. A staff user opening the tab in CRM sees a notice and can show sample data instead;
 - **fails closed**: if leads assigned to more than one dealer contact come back, it shows an error instead of the dashboard;
-- reads no phone numbers, emails or addresses;
+- reads no phone numbers, emails or addresses. "Open lead" hands over to the CRM record, where the portal's own field permissions apply;
 - lists any expected field that the portal profile does not return, so missing field permissions are visible rather than silently giving zero counts. It changes no field permissions.
 
 ## What the dealer sees
 
-All times are Asia/Manila. "Open" means the workflow stage is not Closed, the lead stage is not Sold, Not Sold or Lost, and the latest outcome is not Not Interested, Invalid Contact or Sale Reported.
+All times are Asia/Manila. Filters: **Reporting period** (Last 7 days, Today, Last 30 days, This month, Last month, Choose month, Custom range, All time: the Executive Overview options and rules, including the prior-period comparison) and **Lead source**. The source filter applies to every section. The period applies to the performance, activity and results sections.
 
-| Item | Rule | Status |
+| Section | Rule | Status |
 | --- | --- | --- |
-| New today | `Created_Time` is today | Verified fields |
-| Not yet contacted | Open, with no `First_Dealer_Update_At`, no `PH_Last_Dealer_Follow_up_At` and no outcome | Proposed rule |
-| Past the 1-hour target | Not yet contacted and `PH_First_Contact_SLA_Due` has passed. If the SLA field is blank or hidden, 1 hour after creation is used | Proposed rule |
-| Follow-ups overdue / due today | Contacted, open, and `Next_Action_Due` has passed / falls later today | Proposed rule |
-| Sales this month | Outcome Sale Reported or stage Sold, dated by last dealer follow-up (else modified, else created) in this month. Not a verified-sale figure | Proposed rule |
-| Next actions | Past target, overdue, first contact due, due today, Interested with no next date, then next 7 days | Proposed rule |
-| Leads by latest update | Count of all assigned leads by `PH_Latest_Dealer_Outcome` (blank = "No update yet") | Verified fields |
+| Leads received | Leads created in the period, with change vs the prior period (Executive cohort rule) | Same rule as Executive |
+| First contact within target | Of leads received in the period that are due (first update recorded, or target passed), the share whose `First_Dealer_Update_At` is on or before `PH_First_Contact_SLA_Due` (1 hour after creation if blank). Leads still in Central Review with no update are not counted as due | Proposed rule |
+| Typical time to first contact | Median minutes from creation to `First_Dealer_Update_At` for leads received in the period | Proposed rule |
+| Follow-ups in progress | Executive "follow-ups" rule for the period's leads: open, not in review or sale check, latest outcome Contacted - Interested / Follow-up Needed. Also shows overdue (`Next_Action_Due` passed) and no next date | Same rule as Executive |
+| Sold | `Lead_Stage` = Sold (set by Central CRM after sale verification), share of leads received, sale reports still being checked (outcome Sale Reported, not yet Sold), change vs prior period | Verified stage value |
+| Work queue | The Handoff Board lanes (Lead review & assignment, Dealer contact, Sale checks), issue types, Critical/Review badges, priority and due-date sorting, search, issue filter and Critical-only toggle, worded for the dealer. All dates | Same rule as Handoff Board |
+| New leads and my first updates | Executive activity chart and per-date counts | Same rule as Executive |
+| What happened to my leads | Current sales stage and latest follow-up result of the period's leads, and lead sources with received, sold and sold rate | Same rules as Executive |
+| My customers | All-time leads with `Lead_Stage` = Sold, newest last update first, 10 per page. Review shows the lead details and "Open lead" | Verified stage value |
 
-"Open" on a next action tries `ZOHO.CRM.UI.Record.open`. Whether that works inside the portal is not yet verified. If it fails, the dealer is told to find the lead in the Leads tab.
+"Open lead" tries `ZOHO.CRM.UI.Record.open`. Whether that works inside the portal is not yet verified. If it fails, the dealer is told to find the lead in the Leads tab.
+
+## Why sold leads are not shown from Accounts (read-only check, Dec 15, 2026)
+
+Nothing was changed in CRM during this check.
+
+- Workflow **PH - Close Sold Lead** (Leads, when Lead Stage changes to Sold) only updates PH Workflow Stage and PH - Next Action Due. It does not convert the lead.
+- Function **PH_Set_Verified_Sale_Sold** sets Lead Stage to Sold after sale verification. It does not convert.
+- Workflow **Create Contact from Lead** runs `Create_Contact_Record_v2`, which creates Contacts, not Accounts.
+- The **Lead Nurturing** blueprint has a "Move to Sold" transition without a Convert action, and it applies to the Standard layout, not "TVS PH - Lead Management".
+- Only 2 Accounts have Assigned PH Dealer Contact filled ("QA Verified Sale", Nov 3, and "Ysmael Testing", Oct 27). Both look like manual or test conversions.
+
+So no automation converts PH sold leads to Accounts. Earlier Account records came from manual or test conversions. Converting would also move the record out of Leads and out of the dashboards' history. The customer list therefore reads Sold leads, which the dealer can already see. Making conversion automatic would be a CRM process change and is Ysma's decision.
 
 ## Install (each step needs Ysma's OK; nothing here changes existing setup)
 
-1. **Upload as a new widget.** Setup › Developer Hub › Widgets › Create: name "TVS PH Dealer Portal", type Web Tab, Zoho hosting, upload `dist/TVS-PH-Dealer-Portal.zip`, Index Page `/widget.html`. Alternatively replace the file of the existing test widget "TEST PH Portal Probe". The existing Home widgets are not touched.
-2. **Create a web tab** from that widget, visible to the Administrator profile only. Open it in CRM: it should show the staff notice and load no leads.
-3. **Test with Dealer PH A** (needs a time-boxed OK, like the probe): add the tab to Dealer Pilot with View permission only, sign in as Dealer PH A on a phone, compare the counts with the portal Leads tab, then remove the tab again. Note any fields listed as not visible.
-4. **Roll out** to real dealers only after Ysma's explicit approval: add the tab to the Dealer Pilot group with View permission. Nothing else in the group (modules, conditions, field permissions) changes.
+Done Dec 15, 2026 with Ysma's OK: widget **"TVS PH - Dealer My Leads Today"** (Web Tab, Zoho hosting, Index Page `/widget.html`) and web tab **"My Leads Today"** (Administrator only). It was shown to Dealer Pilot for a short review and then removed again.
+
+1. **Update the widget file**: edit the widget and upload the new `dist/TVS-PH-Dealer-Portal.zip`. Open the tab in CRM: it should show the staff notice and load no leads.
+2. **Test with Dealer PH A** (time-boxed OK needed): add the tab to Dealer Pilot with View permission only, sign in as Dealer PH A, compare the counts with the portal Leads tab, then remove the tab again. Note any fields listed as not visible.
+3. **Roll out** to real dealers only after Ysma's explicit approval: add the tab to the Dealer Pilot group with View permission. Nothing else in the group (modules, conditions, field permissions) changes.
 
 Roll back: remove the tab from the portal group, then delete the web tab and widget.
 
 ## Open questions
 
-- Confirm the "Sales this month" and "not yet contacted" definitions with Central CRM.
+- Confirm the first-contact and "follow-ups in progress" definitions with Central CRM.
 - If any listed field is hidden for the portal profile, decide whether to grant read access (a change to the existing portal setup, so Ysma's call) or accept the fallback.
-- Check `Record.open` in the portal during step 3.
+- Check `Record.open` in the portal during step 2.
+- Decide whether sold leads should be converted to Accounts again (see above).
