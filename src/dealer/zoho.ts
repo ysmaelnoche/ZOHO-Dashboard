@@ -1,0 +1,152 @@
+import type { DealerLead, DealerSnapshot } from './data.js';
+
+// SDK 1.2 is the version the Dec 15 portal probe verified for portal users
+// (getCurrentUser, getAllRecords and COQL all ran inside the portal web tab).
+const sdkUrl = 'https://live.zwidgets.com/js-sdk/1.2/ZohoEmbededAppSDK.min.js';
+const pageSize = 200;
+// Zoho's page-number pagination stops at 2,000 records. A dealer queue is far smaller.
+const maxPages = 10;
+const idPattern = /^[1-9]\d{0,24}$/;
+
+/** Fields the dashboard reads. Contact details (phone, email, address) are intentionally not used. */
+export const dealerFields = [
+  'Full_Name', 'Created_Time', 'Modified_Time', 'Assigned_PH_Dealer_Contact', 'PH_Workflow_Stage', 'Lead_Stage',
+  'PH_Latest_Dealer_Outcome', 'Lead_Priority', 'Next_Action_Due', 'First_Dealer_Update_At',
+  'PH_First_Contact_SLA_Due', 'PH_Last_Dealer_Follow_up_At',
+] as const;
+
+export interface PortalUser { name: string | null; profile: string | null; role: string | null; portal: boolean }
+
+interface Sdk12 {
+  embeddedApp: { on(event: 'PageLoad', handler: (context: unknown) => void): void; init(): Promise<unknown> };
+  CRM: {
+    CONFIG: { getCurrentUser(): Promise<unknown> };
+    API: { getAllRecords(options: { Entity: 'Leads'; sort_order: 'asc' | 'desc'; per_page: number; page: number }): Promise<unknown> };
+    UI?: { Record?: { open(data: { Entity: 'Leads'; RecordID: string }): Promise<unknown> } };
+  };
+}
+
+type JsonObject = Record<string, unknown>;
+const object = (value: unknown): JsonObject | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? value as JsonObject : null;
+const has = (record: JsonObject, key: string) => Object.prototype.hasOwnProperty.call(record, key);
+
+let ready: Promise<Sdk12> | undefined;
+
+export function initializePortalSdk(): Promise<Sdk12> {
+  ready ??= new Promise<Sdk12>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('Zoho CRM did not start the dashboard in time.')), 15000);
+    const script = document.createElement('script');
+    script.src = sdkUrl;
+    script.addEventListener('error', () => reject(new Error('The Zoho CRM SDK could not load.')), { once: true });
+    script.addEventListener('load', () => {
+      const sdk = (window as unknown as { ZOHO?: Sdk12 }).ZOHO;
+      if (typeof sdk?.embeddedApp?.init !== 'function' || typeof sdk.CRM?.API?.getAllRecords !== 'function') {
+        reject(new Error('The Zoho CRM SDK did not expose the expected widget API.'));
+        return;
+      }
+      sdk.embeddedApp.on('PageLoad', () => {
+        window.clearTimeout(timer);
+        resolve(sdk);
+      });
+      sdk.embeddedApp.init().catch(() => reject(new Error('Zoho CRM could not initialize the dashboard.')));
+    }, { once: true });
+    document.head.append(script);
+  }).catch(error => {
+    ready = undefined;
+    throw error;
+  });
+  return ready;
+}
+
+function nameOf(value: unknown) {
+  const record = object(value);
+  return typeof record?.name === 'string' && record.name.trim() ? record.name.trim() : null;
+}
+
+/** Reads the signed-in user. The Dec 15 probe saw role "Portal User" for dealer portal logins. */
+export async function readPortalUser(sdk: Sdk12): Promise<PortalUser> {
+  const response = object(await sdk.CRM.CONFIG.getCurrentUser());
+  const user = object(Array.isArray(response?.users) ? response.users[0] : response);
+  const role = nameOf(user?.role);
+  const name = typeof user?.full_name === 'string' && user.full_name.trim() ? user.full_name.trim() : null;
+  return { name, profile: nameOf(user?.profile), role, portal: role === 'Portal User' };
+}
+
+function time(value: unknown, field: string): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const parsed = typeof value === 'string' && /T\d{2}:\d{2}/.test(value) ? Date.parse(value) : NaN;
+  if (!Number.isFinite(parsed)) throw new Error('CRM returned an unexpected date in ' + field + '.');
+  return parsed;
+}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null;
+}
+
+export function decodeDealerLead(record: JsonObject): DealerLead {
+  if (typeof record.id !== 'string' || !idPattern.test(record.id)) throw new Error('CRM returned an invalid lead ID.');
+  const created = time(record.Created_Time, 'Created_Time');
+  if (created === null) throw new Error('CRM omitted the lead creation time.');
+  const lookup = object(record.Assigned_PH_Dealer_Contact);
+  const fullName = text(record.Full_Name) ??
+    ([record.First_Name, record.Last_Name].filter(part => typeof part === 'string' && part.trim()).join(' ') || null);
+  return {
+    id: record.id, name: fullName, created,
+    dealerId: typeof lookup?.id === 'string' ? lookup.id : null,
+    workflow: text(record.PH_Workflow_Stage), stage: text(record.Lead_Stage),
+    outcome: text(record.PH_Latest_Dealer_Outcome), priority: text(record.Lead_Priority),
+    nextDue: time(record.Next_Action_Due, 'Next_Action_Due'),
+    firstUpdate: time(record.First_Dealer_Update_At, 'First_Dealer_Update_At'),
+    firstDue: time(record.PH_First_Contact_SLA_Due, 'PH_First_Contact_SLA_Due'),
+    lastFollowUp: time(record.PH_Last_Dealer_Follow_up_At, 'PH_Last_Dealer_Follow_up_At'),
+    modified: time(record.Modified_Time, 'Modified_Time'),
+  };
+}
+
+type GetAllRecords = Sdk12['CRM']['API']['getAllRecords'];
+
+/**
+ * Reads every lead the signed-in portal user can see. The portal's own visibility
+ * rule (Assigned PH Dealer Contact) is the authorization boundary; the widget adds
+ * no filter of its own. As a fail-closed check, leads assigned to more than one
+ * dealer contact stop the dashboard instead of being shown.
+ */
+export async function readDealerLeads(getAllRecords: GetAllRecords): Promise<DealerSnapshot> {
+  const asOf = Date.now();
+  const leads: DealerLead[] = [];
+  const seen = new Set<string>();
+  const present = new Set<string>();
+  const finish = (): DealerSnapshot => {
+    const dealers = new Set(leads.map(lead => lead.dealerId).filter(id => id !== null));
+    if (dealers.size > 1) {
+      throw new Error('Leads for more than one dealer were returned, so the dashboard is hidden. Please tell the Central CRM team.');
+    }
+    const hiddenFields = leads.length ? dealerFields.filter(field => !present.has(field)) : [];
+    return { leads, asOf, hiddenFields };
+  };
+  for (let page = 1; page <= maxPages; page++) {
+    let response: unknown;
+    try {
+      response = await getAllRecords({ Entity: 'Leads', sort_order: 'desc', per_page: pageSize, page });
+    } catch (error) {
+      const code = object(error)?.code;
+      throw new Error('CRM could not read your leads' + (typeof code === 'string' && /^[A-Z_]{2,50}$/.test(code) ? ' (' + code + ')' : '') + '. Page ' + page + '.');
+    }
+    const body = object(response);
+    // The SDK answers an empty module with no data array (HTTP 204).
+    if (!body || body.data === undefined || body.data === '') return finish();
+    if (!Array.isArray(body.data)) throw new Error('CRM returned an unexpected response on page ' + page + '.');
+    for (const value of body.data) {
+      const record = object(value);
+      if (!record) throw new Error('CRM returned an unexpected lead record.');
+      for (const field of dealerFields) if (has(record, field)) present.add(field);
+      const lead = decodeDealerLead(record);
+      if (seen.has(lead.id)) continue;
+      seen.add(lead.id);
+      if (lead.created <= asOf) leads.push(lead);
+    }
+    if (object(body.info)?.more_records !== true) return finish();
+  }
+  throw new Error('More than ' + maxPages * pageSize + ' leads were returned. Please tell the Central CRM team.');
+}

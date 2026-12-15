@@ -14,6 +14,12 @@ const editions = {
     'js/ui/executive-export.js', 'js/report/executive-workbook.js',
     'assets/exceljs.js', 'assets/exceljs-license.txt', 'assets/tvs-report-logo.png',
   ] },
+  // Dealer portal web tab: its own page and modules, none of the Central CRM report code.
+  dealer: { name: 'TVS-PH-Dealer-Portal', html: 'dealer.html', standalone: true, modules: [
+    'styles/dealer.css', 'assets/manrope.woff2', 'assets/manrope-license.txt',
+    'js/config.js', 'js/data/manila.js', 'js/ui/common.js',
+    'js/dealer/main.js', 'js/dealer/data.js', 'js/dealer/zoho.js', 'js/dealer/mock.js',
+  ] },
 };
 const sharedAssets = [
   'styles/dashboard.css', 'styles/executive.css',
@@ -49,16 +55,16 @@ function createStagingArea() {
   return {
     stage(edition) {
       if (!Object.hasOwn(editions, edition)) throw new Error('Unknown widget edition');
-      const { name, modules } = editions[edition];
+      const { name, modules, html, standalone } = editions[edition];
       const root = join(workspace, name);
       const app = join(root, 'app');
       mkdirSync(app, { recursive: true });
-      for (const asset of [...sharedAssets, ...modules]) {
+      for (const asset of standalone ? modules : [...sharedAssets, ...modules]) {
         const target = join(app, asset);
         mkdirSync(dirname(target), { recursive: true });
         copyFileSync(join(project, 'app', asset), target);
       }
-      writeFileSync(join(app, 'widget.html'), widgetHtml(edition));
+      writeFileSync(join(app, 'widget.html'), html ? readFileSync(join(project, 'app', html), 'utf8') : widgetHtml(edition));
       copyFileSync(join(project, 'plugin-manifest.json'), join(root, 'plugin-manifest.json'));
       return root;
     },

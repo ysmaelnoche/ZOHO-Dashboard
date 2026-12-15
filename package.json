@@ -13,7 +13,7 @@
     "dev": "npm run build && node scripts/zet.cjs run",
     "validate": "npm run build && node scripts/widgets.cjs validate",
     "pack": "npm run build && node scripts/widgets.cjs pack",
-    "test": "npm run build && node --test tests/dashboard.test.cjs tests/operations.test.cjs"
+    "test": "npm run build && node --test tests/dashboard.test.cjs tests/operations.test.cjs tests/dealer.test.cjs"
   },
   "dependencies": {
     "portfinder": "1.0.38"
