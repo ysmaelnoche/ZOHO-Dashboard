@@ -52,7 +52,7 @@ function card(row: PipelineRow, asOf: number) {
   const late = row.deadline !== null && row.deadline < asOf;
   const badge = row.lane === 'action' ? (row.critical ? 'Critical' : 'Due') : lead.stage ?? 'Stage not recorded';
   const facts = row.lane === 'sold'
-    ? '<dt>Received</dt><dd>' + escape(when(lead.created)) + '</dd><dt>Last update</dt><dd>' + escape(when(lead.lastFollowUp)) + '</dd>'
+    ? '<dt>Received</dt><dd>' + escape(when(lead.created)) + '</dd><dt>Last update</dt><dd>' + escape(lead.lastFollowUp === null ? 'Not recorded' : when(lead.lastFollowUp)) + '</dd>'
     : '<dt>' + (row.lane === 'action' ? 'Due' : 'Next follow-up') + '</dt><dd>' +
       escape(row.deadline === null ? 'Not set' : when(row.deadline)) + (late ? ' · Past due' : '') + '</dd>' +
       '<dt>Latest update</dt><dd>' + escape(lead.outcome ?? 'None yet') + '</dd>';
