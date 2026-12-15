@@ -10,6 +10,10 @@ The dealer edition reuses the existing calculation code unchanged, so its number
 - the period filter and reports use `executiveWindow()` and `summarizeExecutive()` from `src/data/executive.ts` (the Executive Overview);
 - the activity chart uses `src/ui/activity-chart.ts`.
 
+## Numbers checked against CRM (Dec 15, 2026)
+
+Staff view, All time, compared with the Executive Overview dealer table (separate REST code path) and the Leads list: D&B Motors Antipolo 50 leads (list view filtered by dealer: 50), 19 with a first update, 4 follow-ups (2 overdue, 2 without a date), 2 Opportunity, 0 Sold. Dealer PH A 3 leads, 3 with a first update, 2 follow-ups, 1 Sold. Two lead records were opened and their dates, stage and dealer matched the dashboard. COQL returned one lead's Full_Name stale, so names are built from First Name + Last Name like CRM shows them.
+
 ## How data access works (verified Dec 15, 2026)
 
 A probe widget web tab was shown to the **TVS PH Dealer Pilot** portal group for about 15 minutes. Signed in as test dealer *Dealer PH A*, `ZOHO.CRM.CONFIG.getCurrentUser` returned role **Portal User**, and both `ZOHO.CRM.API.getAllRecords` and COQL on Leads returned only that dealer's 2 leads (by Assigned PH Dealer Contact). So the portal's own visibility rule is the authorization boundary.
@@ -29,8 +33,8 @@ All times are Asia/Manila. Filters: **Reporting period** (Last 7 days, Today, La
 | Section | Rule | Status |
 | --- | --- | --- |
 | Leads received | Leads created in the period, with change vs the prior period (Executive cohort rule) | Same rule as Executive |
-| First contact within target | Of leads received in the period that are due (first update recorded, or target passed), the share whose `First_Dealer_Update_At` is on or before `PH_First_Contact_SLA_Due` (1 hour after creation if blank). Leads still in Central Review with no update are not counted as due | Proposed rule |
-| Typical time to first contact | Median minutes from creation to `First_Dealer_Update_At` for leads received in the period | Proposed rule |
+| Contacted | Leads received in the period with `First_Dealer_Update_At` recorded (Executive "First update recorded") | Same rule as Executive |
+| Waiting for your first contact | Open leads received in the period with no update yet, not in Central Review or sale check (Executive "Waiting for first update"); also shows how many are past `PH_First_Contact_SLA_Due` (1 hour after creation if blank) | Same rule as Executive |
 | Follow-ups in progress | Executive "follow-ups" rule for the period's leads: open, not in review or sale check, latest outcome Contacted - Interested / Follow-up Needed. Also shows overdue (`Next_Action_Due` passed) and no next date | Same rule as Executive |
 | Sold | `Lead_Stage` = Sold (set by Central CRM after sale verification), share of leads received, sale reports still being checked (outcome Sale Reported, not yet Sold), change vs prior period | Verified stage value |
 | Work queue | The Handoff Board lanes (Lead review & assignment, Dealer contact, Sale checks), issue types, Critical/Review badges, priority and due-date sorting, search, issue filter and Critical-only toggle, worded for the dealer. All dates | Same rule as Handoff Board |
@@ -64,7 +68,6 @@ Roll back: remove the tab from the portal group, then delete the web tab and wid
 
 ## Open questions
 
-- Confirm the first-contact and "follow-ups in progress" definitions with Central CRM.
 - If any listed field is hidden for the portal profile, decide whether to grant read access (a change to the existing portal setup, so Ysma's call) or accept the fallback.
 - Check `Record.open` in the portal during step 2.
 - Decide whether sold leads should be converted to Accounts again (see above).

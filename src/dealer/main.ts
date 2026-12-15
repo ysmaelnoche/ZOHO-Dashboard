@@ -50,15 +50,6 @@ const range = (from: number, to: number, compact = false) => {
   return compact ? date.format(from) + ' – ' + date.format(to) : first + ' – ' + last;
 };
 const plural = (count: number, one: string, many = one + 's') => counts.format(count) + ' ' + (count === 1 ? one : many);
-const duration = (minutes: number) => {
-  if (minutes < 60) return minutes + ' min';
-  if (minutes < 1440) {
-    const hours = Math.floor(minutes / 60);
-    const rest = minutes % 60;
-    return hours + ' h' + (rest ? ' ' + rest + ' min' : '');
-  }
-  return (Math.round(minutes / 144) / 10) + ' days';
-};
 const change = (value: number, previous: number) => {
   const difference = value - previous;
   return difference === 0 ? 'Same as prior period' :
@@ -100,22 +91,16 @@ interface Kpi { name: string; value: string; note: string; tone?: 'critical' | '
 
 function renderKpis(report: DealerPerformance) {
   const { current, previous } = report;
-  const onTime = rate(current.onTime, current.due);
-  const priorOnTime = previous ? rate(previous.onTime, previous.due) : null;
-  const points = onTime !== null && priorOnTime !== null ? Math.round((onTime - priorOnTime) * 100) : null;
   const soldRate = rate(current.sold, current.received);
   const totals = report.executive.totals;
   const kpis: Kpi[] = [
     { name: 'Leads received', value: counts.format(current.received),
       note: previous ? change(current.received, previous.received) : 'All time' },
-    { name: 'First contact within target', value: onTime === null ? '–' : percent.format(onTime),
-      note: current.due ? current.onTime + ' of ' + plural(current.due, 'lead') + ' due for first contact' +
-        (points === null ? '' : ' · ' + (points === 0 ? 'same as' : Math.abs(points) + ' pts ' + (points > 0 ? 'better than' : 'lower than')) + ' prior period') :
-        'No leads due for first contact yet',
-      tone: onTime !== null && onTime < 0.8 ? 'warning' : '' },
-    { name: 'Typical time to first contact', value: current.medianMinutes === null ? '–' : duration(current.medianMinutes),
-      note: current.contacted ? 'Median of ' + plural(current.contacted, 'contacted lead') +
-        (previous?.medianMinutes != null ? ' · prior period ' + duration(previous.medianMinutes) : '') : 'No first contact recorded yet' },
+    { name: 'Contacted', value: counts.format(current.contacted),
+      note: current.received ? current.contacted + ' of ' + plural(current.received, 'lead') + ' have your first update' : 'No leads received' },
+    { name: 'Waiting for your first contact', value: counts.format(current.waiting),
+      note: current.waiting ? (current.waitingLate ? current.waitingLate + ' past the 1-hour target' : 'All still within 1 hour') : 'None waiting',
+      tone: current.waitingLate ? 'critical' : current.waiting ? 'warning' : '' },
     { name: 'Follow-ups in progress', value: counts.format(totals.followUps),
       note: totals.overdueFollowUps || totals.missingNextAction ?
         [totals.overdueFollowUps ? totals.overdueFollowUps + ' overdue' : '', totals.missingNextAction ? totals.missingNextAction + ' without a next date' : '']

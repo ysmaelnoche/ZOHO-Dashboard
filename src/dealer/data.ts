@@ -17,43 +17,35 @@ const lostStages = ['Not Sold', 'Lost'];
 const saleReported = 'Sale Reported';
 
 export const firstContactDue = (lead: Lead) => lead.firstDue ?? lead.created + firstContactMs;
-const median = (values: number[]) => {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle] : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
-};
-
 type Window = Parameters<typeof summarizeExecutive>[3];
 
 /**
  * The dealer's own performance for leads received in the selected window. Built on the
  * Executive Overview calculation (same period rules, cohorts and prior-period comparison),
- * plus first-contact timing and sales conversion for one dealer.
+ * as plain counts for one dealer.
  */
 export function summarizePerformance(leads: readonly Lead[], asOf: number, window: Exclude<Window, number>) {
   const executive = summarizeExecutive(leads, policy, asOf, window);
   const measure = (rows: typeof executive.cohort) => {
-    let due = 0;
-    let onTime = 0;
-    const minutes: number[] = [];
+    let contacted = 0;
+    let waiting = 0;
+    let waitingLate = 0;
     let sold = 0;
     let lost = 0;
     let awaitingCheck = 0;
-    for (const { lead, first } of rows) {
-      const target = firstContactDue(lead);
-      if (first !== null) minutes.push(Math.max(0, Math.round((first - lead.created) / 60000)));
-      // A lead still in Central Review is not yet the dealer's to contact, so it is not counted as due.
-      const waiting = first === null && lead.workflow === policy.reviewStage;
-      if (first !== null || (target <= asOf && !waiting)) {
-        due++;
-        if (first !== null && first <= target) onTime++;
+    for (const { lead, metrics } of rows) {
+      // Same rules as the Executive Overview columns "First update recorded" and
+      // "Waiting for first update", so the counts reconcile with management's view.
+      if (metrics.updated) contacted++;
+      if (metrics.awaiting) {
+        waiting++;
+        if (firstContactDue(lead) < asOf) waitingLate++;
       }
       if (lead.stage === soldStage) sold++;
       else if (lead.stage !== null && lostStages.includes(lead.stage)) lost++;
       else if (lead.outcome === saleReported) awaitingCheck++;
     }
-    return { received: rows.length, due, onTime, medianMinutes: median(minutes), contacted: minutes.length, sold, lost, awaitingCheck };
+    return { received: rows.length, contacted, waiting, waitingLate, sold, lost, awaitingCheck };
   };
   const current = measure(executive.cohort);
   const previous = executive.activity.previous ? measure(executive.previousCohort) : null;

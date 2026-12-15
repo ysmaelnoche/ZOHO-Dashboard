@@ -24,36 +24,32 @@ const window = async mode => {
   return executiveWindow(demoSnapshot.asOf, mode, '', '', demoSnapshot.leads);
 };
 
-test('Dealer performance uses Executive periods, the first-contact target and Central CRM verified sales', async () => {
+test('Dealer performance uses Executive periods and the Executive per-dealer counting rules', async () => {
   const { summarizePerformance } = await load('data.js');
   const { demoSnapshot } = await load('mock.js');
   const { leads, asOf } = demoSnapshot;
   const month = summarizePerformance(leads, asOf, await window('this-month'));
-  // Lead 2 is not due yet and lead 8 is still in Central Review, so neither counts as due.
-  assert.deepEqual(month.current, { received: 12, due: 10, onTime: 7, medianMinutes: 35, contacted: 9, sold: 2, lost: 2, awaitingCheck: 1 });
-  assert.deepEqual(month.previous, { received: 3, due: 3, onTime: 2, medianMinutes: 55, contacted: 3, sold: 1, lost: 1, awaitingCheck: 0 });
+  // Lead 8 is still in Central Review, so it is not waiting for the dealer's first contact.
+  assert.deepEqual(month.current, { received: 12, contacted: 9, waiting: 2, waitingLate: 1, sold: 2, lost: 2, awaitingCheck: 1 });
+  assert.deepEqual(month.previous, { received: 3, contacted: 3, waiting: 0, waitingLate: 0, sold: 1, lost: 1, awaitingCheck: 0 });
   assert.deepEqual(month.sources, [{ source: 'Demo website', received: 9, sold: 1 }, { source: 'Demo social', received: 3, sold: 1 }]);
   const week = summarizePerformance(leads, asOf, await window('7'));
-  assert.equal(week.current.received, 8);
-  assert.equal(week.previous.received, 1);
+  assert.deepEqual([week.current.received, week.current.contacted, week.current.waiting, week.previous.received], [8, 5, 2, 1]);
   assert.deepEqual([week.executive.totals.followUps, week.executive.totals.overdueFollowUps, week.executive.totals.missingNextAction], [3, 1, 1]);
   const all = summarizePerformance(leads, asOf, await window('all'));
   assert.equal(all.previous, null);
-  assert.deepEqual([all.current.received, all.current.sold, all.current.medianMinutes], [15, 3, 43]);
+  assert.deepEqual([all.current.received, all.current.contacted, all.current.sold], [15, 12, 3]);
 });
 
-test('Without an SLA due time the first-contact target is one hour after creation', async () => {
+test('Without an SLA due time a waiting lead is late one hour after creation', async () => {
   const { summarizePerformance } = await load('data.js');
   const asOf = Date.parse('2025-07-28T11:00:00+08:00');
   const base = { id: '1', name: 'A', dealer: { id: '9', name: 'D' }, workflow: 'With Dealer', stage: 'Prospect', outcome: null,
     priority: 'Warm', enabled: true, nextDue: null, firstUpdate: null, firstDue: null, lastFollowUp: null, attention: false,
     reason: null, source: null };
   const span = { start: asOf - 86_400_000, end: asOf };
-  assert.equal(summarizePerformance([{ ...base, created: asOf - 61 * 60000 }], asOf, span).current.due, 1);
-  assert.equal(summarizePerformance([{ ...base, created: asOf - 59 * 60000 }], asOf, span).current.due, 0);
-  const created = asOf - 3 * 3_600_000;
-  const late = summarizePerformance([{ ...base, created, firstUpdate: created + 61 * 60000 }], asOf, span).current;
-  assert.deepEqual([late.due, late.onTime, late.medianMinutes], [1, 0, 61]);
+  assert.deepEqual(['waiting', 'waitingLate'].map(key => summarizePerformance([{ ...base, created: asOf - 61 * 60000 }], asOf, span).current[key]), [1, 1]);
+  assert.deepEqual(['waiting', 'waitingLate'].map(key => summarizePerformance([{ ...base, created: asOf - 59 * 60000 }], asOf, span).current[key]), [1, 0]);
 });
 
 test('Customers are the dealer\'s Sold leads, newest first, and the queue uses the Handoff Board lanes', async () => {
@@ -129,10 +125,11 @@ test('Local dealer preview is phone-sized, labelled as demo, and filters like th
   assert.equal(await page.locator('#kpis .kpi').count(), 5);
   const kpi = name => page.locator('#kpis .kpi').filter({ has: page.locator('dt').getByText(name, { exact: true }) }).locator('strong').textContent();
   assert.equal(await kpi('Leads received'), '8');
-  assert.equal(await kpi('First contact within target'), '67%');
+  assert.equal(await kpi('Contacted'), '5');
+  assert.equal(await kpi('Waiting for your first contact'), '2');
   await page.locator('#period').selectOption('this-month');
   assert.equal(await kpi('Leads received'), '12');
-  assert.equal(await kpi('First contact within target'), '70%');
+  assert.equal(await kpi('Contacted'), '9');
   assert.equal(await kpi('Sold'), '2');
   await page.locator('#period').selectOption('range');
   await page.locator('#start').fill('2025-07-29');
