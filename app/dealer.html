@@ -9,11 +9,11 @@
   <script type="module" src="./js/dealer/main.js"></script>
 </head>
 <body class="dealer-board">
-  <a class="skip" href="#queue">Skip to work queue</a>
+  <a class="skip" href="#queue">Skip to my leads</a>
   <header class="topbar">
     <p class="brand">TVS Motor PH · Dealer</p>
     <nav class="anchors" aria-label="Sections">
-      <a href="#performance">Performance</a><a href="#queue">Work queue</a><a href="#results">Results</a><a href="#customers">Customers</a>
+      <a href="#performance">Performance</a><a href="#queue">My leads</a><a href="#results">Results</a>
     </nav>
     <span id="environment" class="badge" hidden></span>
   </header>
@@ -57,13 +57,10 @@
       </section>
 
       <section id="queue" class="panel" aria-labelledby="queue-title" tabindex="-1">
-        <header class="panel-head"><h2 id="queue-title">My work queue</h2>
-          <p class="muted">Your leads that need action or are being checked, across all dates. Critical means overdue or flagged by Central CRM.</p></header>
+        <header class="panel-head"><h2 id="queue-title">My leads</h2>
+          <p class="muted">Every lead assigned to you, across all dates: what needs your action, who you are working on, and who bought. Critical means overdue or flagged by Central CRM.</p></header>
         <div class="queue-tools">
           <label class="queue-search">Find a lead<input type="search" id="lead-search" placeholder="Search by name" autocomplete="off"></label>
-          <label>Issue type<select id="issue"></select></label>
-          <label>Sort by<select id="task-sort"><option value="priority">Priority</option><option value="deadline">Due date</option></select></label>
-          <button type="button" class="chip" id="critical-only" aria-pressed="false">Critical only</button>
           <p id="match-count" class="muted" role="status"></p>
         </div>
         <div class="lanes" id="lanes"></div>
@@ -83,12 +80,6 @@
         </div>
         <h3>Lead sources</h3>
         <div id="sources"></div>
-      </section>
-
-      <section id="customers" class="panel" aria-labelledby="customers-title" tabindex="-1">
-        <header class="panel-head"><h2 id="customers-title">My customers</h2><p class="muted" id="customers-note"></p></header>
-        <ul id="customer-list" class="record-list"></ul>
-        <div id="customer-pager" class="pagination"></div>
       </section>
 
       <p id="hidden-fields" class="muted small" hidden></p>

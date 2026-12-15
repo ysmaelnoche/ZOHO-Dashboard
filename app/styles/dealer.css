@@ -190,3 +190,15 @@ section.activity-panel {
 .page, .intro, #content, .panel { grid-template-columns: minmax(0, 1fr); }
 select, input { min-width: 0; }
 .dealer-pick { display: grid; gap: 3px; max-width: 460px; font-size: 12px; font-weight: 700; color: var(--muted); }
+/* v3: dealer pipeline (Needs your action · Opportunities in progress · Sold) */
+.queue-tools { grid-template-columns: minmax(0, 1fr); }
+.lane-head h3 { margin: 0; font-size: 14px; }
+.lane-count { font-size: 18px; font-weight: 800; color: var(--ink); }
+.lane-note { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+.lanes > section.lane-action { border-top: 3px solid var(--warning); }
+.lanes > section.lane-progress { border-top: 3px solid var(--accent); }
+.lanes > section.lane-sold { border-top: 3px solid #2e7d4f; }
+@media (min-width: 720px) {
+  .queue-tools { grid-template-columns: minmax(0, 420px) minmax(0, 1fr); }
+  #match-count { grid-column: auto; }
+}

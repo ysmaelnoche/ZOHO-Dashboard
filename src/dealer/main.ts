@@ -4,8 +4,8 @@ import { executiveWindow } from '../data/executive.js';
 import { manilaDay } from '../data/manila.js';
 import { ActivityChart } from '../ui/activity-chart.js';
 import { byId, escape, table, when } from '../ui/common.js';
-import { DealerBoard, leadName, reviewButton } from './board.js';
-import { customers, firstContactDue, policy, summarizePerformance, type DealerPerformance, type DealerSnapshot } from './data.js';
+import { DealerBoard, leadName } from './board.js';
+import { firstContactDue, policy, summarizePerformance, type DealerPerformance, type DealerSnapshot } from './data.js';
 
 type OpenLead = (id: string) => Promise<unknown>;
 
@@ -35,8 +35,6 @@ let snapshot: DealerSnapshot | undefined;
 let readForDealer: ((id: string) => Promise<DealerSnapshot>) | undefined;
 let openLead: OpenLead | undefined;
 let loading = false;
-let customerPage = 0;
-const customerPageSize = 10;
 
 const counts = new Intl.NumberFormat('en-PH');
 const percent = new Intl.NumberFormat('en-PH', { style: 'percent', maximumFractionDigits: 0 });
@@ -151,25 +149,6 @@ function renderResults(report: DealerPerformance, scope: string) {
       percent.format(row.sold / row.received)])) : '<p class="empty">No leads in this period.</p>';
 }
 
-function renderCustomers(leads: readonly Lead[]) {
-  const list = customers(leads);
-  const pages = Math.max(1, Math.ceil(list.length / customerPageSize));
-  customerPage = Math.min(customerPage, pages - 1);
-  const from = customerPage * customerPageSize;
-  const visible = list.slice(from, from + customerPageSize);
-  byId('customers-note').textContent = plural(list.length, 'customer') +
-    ' · all time · leads Central CRM has verified as Sold. Open a customer to see their contact details.';
-  byId('customer-list').innerHTML = visible.map(lead => '<li><div><strong class="lead-name">' + escape(leadName(lead)) +
-    '</strong><span class="muted small">Lead received ' + escape(fullDate.format(lead.created)) +
-    (lead.lastFollowUp !== null ? ' · last update ' + escape(fullDate.format(lead.lastFollowUp)) : '') +
-    ' · ' + escape(sourceLabel(lead.source)) + '</span></div>' + reviewButton(lead) + '</li>').join('') ||
-    '<li class="empty">No sold customers yet. Leads appear here once Central CRM verifies the sale.</li>';
-  byId('customer-pager').innerHTML = list.length > customerPageSize ? '<span role="status">' + (from + 1) + '–' +
-    (from + visible.length) + ' of ' + list.length + '</span>' +
-    '<button type="button" class="chip" data-customers="-1"' + (customerPage === 0 ? ' disabled' : '') + '>Previous</button>' +
-    '<button type="button" class="chip" data-customers="1"' + (customerPage >= pages - 1 ? ' disabled' : '') + '>Next</button>' : '';
-}
-
 function render() {
   if (!snapshot) {
     reportWindow([], Date.now());
@@ -179,7 +158,6 @@ function render() {
   const leads = source.value === '' ? snapshot.leads : snapshot.leads.filter(lead => sourceOption(lead.source) === source.value);
   const sourceText = source.selectedOptions[0]?.textContent ?? 'All sources';
   board.load(leads, asOf);
-  renderCustomers(leads);
   const window = reportWindow(snapshot.leads, asOf);
   for (const id of ['performance', 'activity', 'results']) byId(id).hidden = !window;
   if (!window) return;
@@ -195,7 +173,6 @@ function render() {
 
 function show(next: DealerSnapshot) {
   snapshot = next;
-  customerPage = 0;
   configureSourceFilter(next.leads);
   filters.hidden = false;
   content.hidden = false;
@@ -303,7 +280,6 @@ async function load() {
 }
 
 filters.addEventListener('change', () => {
-  customerPage = 0;
   render();
 });
 filters.addEventListener('submit', event => event.preventDefault());
@@ -352,17 +328,7 @@ async function loadDealer() {
 content.addEventListener('click', event => {
   const target = event.target as Element;
   const record = target.closest<HTMLButtonElement>('button[data-record]');
-  if (record) {
-    review(record.dataset.record!);
-    return;
-  }
-  const page = target.closest<HTMLButtonElement>('button[data-customers]');
-  if (page && snapshot) {
-    customerPage += Number(page.dataset.customers);
-    const leads = source.value === '' ? snapshot.leads : snapshot.leads.filter(lead => sourceOption(lead.source) === source.value);
-    renderCustomers(leads);
-    byId('customer-pager').querySelector<HTMLButtonElement>('button[data-customers="' + page.dataset.customers + '"]:not(:disabled)')?.focus();
-  }
+  if (record) review(record.dataset.record!);
 });
 detail.addEventListener('click', event => {
   const button = (event.target as Element).closest<HTMLButtonElement>('button[data-open]');

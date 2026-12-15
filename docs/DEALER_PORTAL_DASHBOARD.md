@@ -6,7 +6,7 @@ Source: `app/dealer.html`, `app/styles/dealer.css`, `src/dealer/`. Package: `npm
 
 The dealer edition reuses the existing calculation code unchanged, so its numbers follow the same rules as the Central CRM dashboards:
 
-- the work queue uses `summarize()` from `src/data/dashboard.ts` (the Handoff Board);
+- the "My leads" pipeline uses the action rules of `summarize()` from `src/data/dashboard.ts` (the Handoff Board);
 - the period filter and reports use `executiveWindow()` and `summarizeExecutive()` from `src/data/executive.ts` (the Executive Overview);
 - the activity chart uses `src/ui/activity-chart.ts`.
 
@@ -37,10 +37,9 @@ All times are Asia/Manila. Filters: **Reporting period** (Last 7 days, Today, La
 | Waiting for your first contact | Open leads received in the period with no update yet, not in Central Review or sale check (Executive "Waiting for first update"); also shows how many are past `PH_First_Contact_SLA_Due` (1 hour after creation if blank) | Same rule as Executive |
 | Follow-ups in progress | Executive "follow-ups" rule for the period's leads: open, not in review or sale check, latest outcome Contacted - Interested / Follow-up Needed. Also shows overdue (`Next_Action_Due` passed) and no next date | Same rule as Executive |
 | Sold | `Lead_Stage` = Sold (set by Central CRM after sale verification), share of leads received, sale reports still being checked (outcome Sale Reported, not yet Sold), change vs prior period | Verified stage value |
-| Work queue | The Handoff Board lanes (Lead review & assignment, Dealer contact, Sale checks), issue types, Critical/Review badges, priority and due-date sorting, search, issue filter and Critical-only toggle, worded for the dealer. All dates | Same rule as Handoff Board |
+| My leads (pipeline) | Three lanes of the dealer's own leads, all dates. **Needs your action**: new leads awaiting first contact (same rule as the KPI, due at the SLA or 1 hour after arrival), follow-ups due today or overdue, leads flagged by Central CRM, interested leads with no next date; critical (overdue or flagged) first. **Opportunities in progress**: other open leads, sale reports being checked first, then Opportunity stage, then by next follow-up date. **Sold · my customers**: `Lead_Stage` = Sold, newest last update first. Leads in Central Review and closed leads that were not sold are not shown. Search by name; 4 per lane page | Handoff Board action rules (changed Dec 15 at Ysma's request: the literal Handoff Board lanes showed Central CRM's own work) |
 | New leads and my first updates | Executive activity chart and per-date counts | Same rule as Executive |
 | What happened to my leads | Current sales stage and latest follow-up result of the period's leads, and lead sources with received, sold and sold rate | Same rules as Executive |
-| My customers | All-time leads with `Lead_Stage` = Sold, newest last update first, 10 per page. Review shows the lead details and "Open lead" | Verified stage value |
 
 "Open lead" tries `ZOHO.CRM.UI.Record.open`. Whether that works inside the portal is not yet verified. If it fails, the dealer is told to find the lead in the Leads tab.
 

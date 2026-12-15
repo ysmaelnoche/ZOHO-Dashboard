@@ -1,4 +1,4 @@
-import type { Lead } from '../data/dashboard.js';
+import { summarize, type Lead } from '../data/dashboard.js';
 import { summarizeExecutive } from '../data/executive.js';
 import { liveSettings } from '../live-settings.js';
 
@@ -59,8 +59,54 @@ export function summarizePerformance(leads: readonly Lead[], asOf: number, windo
 }
 export type DealerPerformance = ReturnType<typeof summarizePerformance>;
 
-/** Customers: the dealer's leads that Central CRM has verified as Sold, newest sale report first. */
-export function customers(leads: readonly Lead[]) {
-  return leads.filter(lead => lead.stage === soldStage)
-    .sort((a, b) => (b.lastFollowUp ?? b.created) - (a.lastFollowUp ?? a.created) || a.id.localeCompare(b.id));
+export type Lane = 'action' | 'progress' | 'sold';
+export type Task = 'first-contact' | 'follow-up' | 'set-date' | 'flagged' | 'sale-check' | 'scheduled' | 'no-date' | 'sold';
+export interface PipelineRow {
+  lead: Lead;
+  lane: Lane;
+  task: Task;
+  /** When the dealer's next step is due: first-contact target or next follow-up. */
+  deadline: number | null;
+  critical: boolean;
+}
+
+/**
+ * The dealer's own pipeline across all dates: what needs their action now, the customers they
+ * are working on, and their sales. Leads with Central CRM (Central Review) and closed leads that
+ * were not sold are left out. The action rules are the Handoff Board's (summarize()), so the
+ * first-contact count matches "Waiting for your first contact" and the follow-up counts match
+ * the Executive Overview.
+ */
+export function pipeline(leads: readonly Lead[], asOf: number): PipelineRow[] {
+  const handoffs = new Map(summarize(leads, policy, asOf, 1).queue.map(row => [row.lead.id, row]));
+  const rows: PipelineRow[] = [];
+  for (const lead of leads) {
+    if (lead.stage === soldStage) {
+      rows.push({ lead, lane: 'sold', task: 'sold', deadline: null, critical: false });
+      continue;
+    }
+    const finished = !lead.enabled || lead.workflow === policy.closedStage || (lead.stage !== null && lostStages.includes(lead.stage));
+    if (finished || lead.workflow === policy.reviewStage) continue;
+    const handoff = handoffs.get(lead.id);
+    const kinds = handoff?.kinds ?? [];
+    const firstContact = kinds.includes('first-update');
+    const deadline = firstContact ? handoff?.deadline ?? firstContactDue(lead) : handoff ? handoff.deadline : lead.nextDue;
+    const overdue = deadline !== null && deadline < asOf;
+    const checking = kinds.includes('verification') || lead.outcome === saleReported;
+    const flagged = lead.attention && !kinds.includes('verification');
+    const task: Task | null = firstContact ? 'first-contact' : kinds.includes('follow-up') ? 'follow-up'
+      : flagged ? 'flagged' : kinds.includes('missing-follow-up') ? 'set-date' : null;
+    if (task) rows.push({ lead, lane: 'action', task, deadline, critical: overdue || lead.attention });
+    else rows.push({ lead, lane: 'progress', task: checking ? 'sale-check' : lead.nextDue === null ? 'no-date' : 'scheduled',
+      deadline: lead.nextDue, critical: false });
+  }
+  const due = (row: PipelineRow) => row.deadline ?? Infinity;
+  const stageRank = (row: PipelineRow) => row.task === 'sale-check' ? 0 : row.lead.stage === policy.opportunityStage ? 1 : 2;
+  const order: Record<Lane, (a: PipelineRow, b: PipelineRow) => number> = {
+    action: (a, b) => Number(b.critical) - Number(a.critical) || due(a) - due(b) || a.lead.created - b.lead.created,
+    progress: (a, b) => stageRank(a) - stageRank(b) || due(a) - due(b) || a.lead.created - b.lead.created,
+    sold: (a, b) => (b.lead.lastFollowUp ?? b.lead.created) - (a.lead.lastFollowUp ?? a.lead.created) || a.lead.id.localeCompare(b.lead.id),
+  };
+  const lanes: Lane[] = ['action', 'progress', 'sold'];
+  return lanes.flatMap(lane => rows.filter(row => row.lane === lane).sort(order[lane]));
 }

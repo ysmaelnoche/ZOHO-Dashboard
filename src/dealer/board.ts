@@ -1,23 +1,26 @@
-import { manilaDay } from '../data/manila.js';
-import { summarize } from '../data/dashboard.js';
-import type { Desk, Handoff, IssueKind, Lead } from '../data/dashboard.js';
+import type { Lead } from '../data/dashboard.js';
 import { byId, escape, when } from '../ui/common.js';
-import { policy } from './data.js';
+import { pipeline, type Lane, type PipelineRow, type Task } from './data.js';
 
-// Same lanes, issue types, priority and deadline rules as the Central CRM Handoff Board
-// (src/ui/dashboard.ts), worded for the dealer. The data comes from the unchanged summarize().
-const deskLabels: Record<Desk, string> = {
-  intake: 'Lead review & assignment', contact: 'Dealer contact', verification: 'Sale checks',
+// The dealer's own pipeline: what needs their action, the customers they are working on, and
+// their sales. Only the dealer's assigned leads; leads with Central CRM are not shown.
+const lanes: Record<Lane, { title: string; note: string; empty: string }> = {
+  action: { title: 'Needs your action', note: 'New leads to contact, follow-ups due today or overdue',
+    empty: 'Nothing needs your action right now.' },
+  progress: { title: 'Opportunities in progress', note: 'Customers you are working on, next follow-up on schedule',
+    empty: 'No customers in progress.' },
+  sold: { title: 'Sold · my customers', note: 'Sales verified by Central CRM, all time',
+    empty: 'No sold customers yet. They appear here once your sale is verified.' },
 };
-const issues: Record<IssueKind, [string, string]> = {
-  'central-review': ['Waiting for Central CRM', 'Central CRM is reviewing this lead. No action is needed from you yet.'],
-  unassigned: ['No dealer assigned', 'Central CRM will confirm the dealer for this lead.'],
-  'first-update': ['Awaiting your first update', 'Contact the customer and record your first update on the lead.'],
+const tasks: Record<Task, [string, string]> = {
+  'first-contact': ['Make first contact', 'Call the customer and record your first update on the lead.'],
   'follow-up': ['Follow-up due', 'Contact the customer and record the follow-up on the lead.'],
-  'missing-follow-up': ['Interested, no follow-up date', 'Set the date of your next follow-up on the lead.'],
-  verification: ['Sale needs checking', 'Central CRM is checking your sale report. Keep the proof of sale ready.'],
-  attention: ['Needs attention', 'Check the reason and update the lead.'],
-  unmapped: ['Work status needs checking', 'Tell Central CRM, because the lead status looks wrong.'],
+  'set-date': ['Set next follow-up date', 'The customer is interested. Set the date of your next follow-up on the lead.'],
+  flagged: ['Flagged for your action', 'Check the reason and update the lead.'],
+  'sale-check': ['Sale report being checked', 'Keep the proof of sale ready.'],
+  scheduled: ['Next follow-up scheduled', 'Follow up on the date set.'],
+  'no-date': ['No follow-up date', 'Update the lead when anything changes.'],
+  sold: ['Sold', 'Your customer.'],
 };
 const reasonLabels = new Map([
   ['First Contact Overdue', 'First contact is overdue'], ['Follow-up Overdue', 'Follow-up is overdue'],
@@ -26,16 +29,14 @@ const reasonLabels = new Map([
 const reasonLabel = (value: string | null) => reasonLabels.get(value ?? '') ?? (value?.trim() || 'Reason not recorded');
 export const leadName = (lead: Lead) => lead.name ?? 'Name unavailable';
 const searchText = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/\s+/g, ' ');
-type IssueFilter = '' | IssueKind | 'overdue' | 'due-today';
-type Sort = 'priority' | 'deadline';
-const pageSize = 3;
+const pageSize = 4;
 
-function title(row: Handoff, asOf: number) {
-  if (row.kinds[0] === 'first-update' && row.deadline !== null && row.deadline < asOf) {
-    return row.deadline === row.lead.firstDue ? 'First update overdue' : 'Scheduled action overdue';
-  }
-  if (row.kinds[0] === 'follow-up' && row.deadline !== null && row.deadline < asOf) return 'Follow-up overdue';
-  return issues[row.kinds[0]][0];
+function title(row: PipelineRow, asOf: number) {
+  const late = row.deadline !== null && row.deadline < asOf;
+  if (row.task === 'first-contact' && late) return 'First contact overdue';
+  if (row.task === 'follow-up' && late) return 'Follow-up overdue';
+  if (row.task === 'follow-up') return 'Follow-up due today';
+  return tasks[row.task][0];
 }
 
 export function reviewButton(lead: Lead) {
@@ -43,115 +44,85 @@ export function reviewButton(lead: Lead) {
     escape(leadName(lead)) + '">Review</button>';
 }
 
-function card(row: Handoff, asOf: number) {
-  const issue = title(row, asOf);
-  const status = row.deadline !== null && row.deadline < asOf ? ' · Past due' : '';
-  const reason = row.lead.attention ? reasonLabel(row.lead.reason) : '';
-  const additional = row.kinds.slice(1).filter(kind => kind !== 'attention').map(kind => issues[kind][0]).join(' · ');
-  return '<li><div class="lane-card-top"><strong class="lead-name">' + escape(leadName(row.lead)) +
-    '</strong><span class="priority' + (row.critical ? ' critical' : '') + '">' + (row.critical ? 'Critical' : 'Review') + '</span></div>' +
-    '<strong>' + escape(issue) + '</strong><dl class="lane-record"><dt>Due</dt><dd>' + escape(when(row.deadline)) + status +
-    '</dd><dt>Stage</dt><dd>' + escape(row.lead.stage ?? 'Not recorded') + '</dd><dt>Latest update</dt><dd>' +
-    escape(row.lead.outcome ?? 'None yet') + '</dd></dl>' +
-    (additional ? '<small class="lane-extra">' + escape(additional) + '</small>' : '') +
-    (reason && reason !== issue ? '<small class="lane-extra">Why it needs attention: ' + escape(reason) + '</small>' : '') +
-    '<p class="lane-action">' + escape(issues[row.kinds[0]][1]) + '</p>' + reviewButton(row.lead) + '</li>';
+function card(row: PipelineRow, asOf: number) {
+  const { lead } = row;
+  const late = row.deadline !== null && row.deadline < asOf;
+  const badge = row.lane === 'action' ? (row.critical ? 'Critical' : 'Due') : lead.stage ?? 'Stage not recorded';
+  const facts = row.lane === 'sold'
+    ? '<dt>Received</dt><dd>' + escape(when(lead.created)) + '</dd><dt>Last update</dt><dd>' + escape(when(lead.lastFollowUp)) + '</dd>'
+    : '<dt>' + (row.lane === 'action' ? 'Due' : 'Next follow-up') + '</dt><dd>' +
+      escape(row.deadline === null ? 'Not set' : when(row.deadline)) + (late ? ' · Past due' : '') + '</dd>' +
+      '<dt>Latest update</dt><dd>' + escape(lead.outcome ?? 'None yet') + '</dd>';
+  const reason = lead.attention && row.lane === 'action' ? '<small class="lane-extra">Why: ' + escape(reasonLabel(lead.reason)) + '</small>' : '';
+  return '<li><div class="lane-card-top"><strong class="lead-name">' + escape(leadName(lead)) + '</strong><span class="priority' +
+    (row.critical ? ' critical' : '') + '">' + escape(badge) + '</span></div>' +
+    (row.lane === 'sold' ? '' : '<strong>' + escape(title(row, asOf)) + '</strong>') +
+    '<dl class="lane-record">' + facts + '</dl>' + reason + reviewButton(lead) + '</li>';
 }
 
 export class DealerBoard {
-  private queue: Handoff[] = [];
+  private rows: PipelineRow[] = [];
   private asOf = 0;
-  private issue: IssueFilter = '';
-  private critical = false;
-  private sort: Sort = 'priority';
-  private pages: Record<Desk, number> = { intake: 0, contact: 0, verification: 0 };
+  private pages: Record<Lane, number> = { action: 0, progress: 0, sold: 0 };
   private readonly search = byId<HTMLInputElement>('lead-search');
-  private readonly issueSelect = byId<HTMLSelectElement>('issue');
 
   constructor() {
-    const options: [IssueFilter, string][] = [['', 'All issues'], ['overdue', 'Overdue actions'], ['due-today', 'Due later today'],
-      ...(Object.keys(issues) as IssueKind[]).filter(key => key !== 'unassigned')
-        .map((key): [IssueFilter, string] => [key, issues[key][0]])];
-    this.issueSelect.replaceChildren(...options.map(([key, label]) => new Option(label, key)));
     this.search.addEventListener('input', () => this.refresh());
-    this.issueSelect.addEventListener('change', () => { this.issue = this.issueSelect.value as IssueFilter; this.refresh(); });
-    byId<HTMLSelectElement>('task-sort').addEventListener('change', event => {
-      this.sort = (event.target as HTMLSelectElement).value as Sort;
-      this.refresh();
-    });
-    byId('critical-only').addEventListener('click', () => { this.critical = !this.critical; this.refresh('#critical-only'); });
     byId('lanes').addEventListener('click', event => {
-      const button = (event.target as Element).closest<HTMLButtonElement>('button[data-desk]');
+      const button = (event.target as Element).closest<HTMLButtonElement>('button[data-lane]');
       if (!button) return;
-      const desk = button.dataset.desk as Desk;
+      const lane = button.dataset.lane as Lane;
       const step = Number(button.dataset.step);
-      this.pages[desk] += step;
-      const prefix = '[data-desk="' + desk + '"]';
+      this.pages[lane] += step;
+      const prefix = '[data-lane="' + lane + '"]';
       this.render(prefix + '[data-step="' + step + '"]', prefix + '[data-step="' + -step + '"]');
     });
   }
 
-  /** Work queue across all dates, like the Handoff Board. */
+  /** The dealer's pipeline across all dates. */
   load(leads: readonly Lead[], asOf: number) {
-    this.queue = summarize(leads, policy, asOf, 1).queue;
+    this.rows = pipeline(leads, asOf);
     this.asOf = asOf;
     this.refresh();
-    return this.queue;
+    return this.rows;
   }
 
   rowFor(id: string) {
-    return this.queue.find(row => row.lead.id === id);
+    return this.rows.find(row => row.lead.id === id);
   }
 
-  describe(row: Handoff) {
-    return { title: title(row, this.asOf), action: issues[row.kinds[0]][1],
-      reason: row.lead.attention ? reasonLabel(row.lead.reason) : null };
+  describe(row: PipelineRow) {
+    return { title: title(row, this.asOf), action: tasks[row.task][1],
+      reason: row.lead.attention && row.lane === 'action' ? reasonLabel(row.lead.reason) : null };
   }
 
   private refresh(focus?: string) {
-    this.pages = { intake: 0, contact: 0, verification: 0 };
+    this.pages = { action: 0, progress: 0, sold: 0 };
     this.render(focus);
   }
 
   private render(focus?: string, alternate?: string) {
     const search = searchText(this.search.value);
-    const deadline = (item: Handoff) => item.deadline ?? Infinity;
-    const priorityOrder = (a: Handoff, b: Handoff) =>
-      Number(b.critical) - Number(a.critical) || deadline(a) - deadline(b) || a.lead.created - b.lead.created;
-    const today = manilaDay(this.asOf);
-    const rows = this.queue.filter(row => {
-      if (this.critical && !row.critical) return false;
-      if (search && (!row.lead.name || !searchText(row.lead.name).includes(search))) return false;
-      switch (this.issue) {
-        case 'overdue': return row.deadline !== null && row.deadline < this.asOf;
-        case 'due-today': return row.deadline !== null && row.deadline >= this.asOf && manilaDay(row.deadline) === today;
-        case '': return true;
-        default: return row.kinds.includes(this.issue);
-      }
-    }).sort((a, b) => this.sort === 'deadline' ? deadline(a) - deadline(b) || priorityOrder(a, b) : priorityOrder(a, b));
-
-    byId('critical-only').setAttribute('aria-pressed', String(this.critical));
-    byId('match-count').textContent = rows.length + (rows.length === 1 ? ' matching lead' : ' matching leads');
-    byId('lanes').innerHTML = (Object.keys(deskLabels) as Desk[]).map(desk => {
-      const label = deskLabels[desk];
-      const matching = rows.filter(row => row.desk === desk);
-      const from = Math.min(this.pages[desk] * pageSize, Math.max(0, matching.length - 1));
+    const rows = search ? this.rows.filter(row => row.lead.name && searchText(row.lead.name).includes(search)) : this.rows;
+    byId('match-count').textContent = search ? rows.length + (rows.length === 1 ? ' matching lead' : ' matching leads') : '';
+    byId('lanes').innerHTML = (Object.keys(lanes) as Lane[]).map(lane => {
+      const { title: label, note, empty } = lanes[lane];
+      const matching = rows.filter(row => row.lane === lane);
+      const from = Math.min(this.pages[lane] * pageSize, Math.max(0, matching.length - 1));
       const visible = matching.slice(from, from + pageSize);
       const critical = matching.filter(row => row.critical).length;
       const pageButton = (step: number, word: string, disabled: boolean) =>
-        '<button type="button" data-desk="' + desk + '" data-step="' + step + '" aria-label="' + word + ' leads for ' + escape(label) + '"' +
+        '<button type="button" data-lane="' + lane + '" data-step="' + step + '" aria-label="' + word + ' leads for ' + escape(label) + '"' +
         (disabled ? ' disabled' : '') + '>' + word + '</button>';
       const pager = matching.length > pageSize ? '<div class="pagination lane-pager"><span role="status">' +
         (from + 1) + '–' + (from + visible.length) + ' of ' + matching.length + '</span>' +
         pageButton(-1, 'Previous', from === 0) + pageButton(1, 'Next', from + pageSize >= matching.length) + '</div>' : '';
-      const filtered = search || this.issue || this.critical;
-      const empty = filtered ? 'No leads in this lane match your filters.' :
-        desk === 'verification' ? 'No sale reports being checked.' : desk === 'intake' ? 'No leads with Central CRM.' : 'No leads waiting for you.';
       const content = visible.length ? '<ul>' + visible.map(row => card(row, this.asOf)).join('') + '</ul>' + pager :
-        '<p class="lane-empty">' + empty + '</p>';
-      return '<section aria-labelledby="desk-' + desk + '"><header class="lane-head"><h3 id="desk-' + desk + '">' + escape(label) +
-        '</h3><span>' + matching.length + (matching.length === 1 ? ' lead' : ' leads') +
-        (critical ? ' · <strong class="critical-text">' + critical + ' critical</strong>' : '') + '</span></header>' + content + '</section>';
+        '<p class="lane-empty">' + (search ? 'No leads in this lane match your search.' : empty) + '</p>';
+      return '<section class="lane-' + lane + '" aria-labelledby="lane-' + lane + '"><header class="lane-head"><h3 id="lane-' + lane + '">' +
+        escape(label) + '</h3><span class="lane-count">' + matching.length +
+        (critical ? ' · <strong class="critical-text">' + critical + ' critical</strong>' : '') + '</span>' +
+        '<small class="lane-note">' + escape(note) + '</small></header>' + content + '</section>';
     }).join('');
     if (focus) {
       const target = document.querySelector<HTMLElement>(focus);

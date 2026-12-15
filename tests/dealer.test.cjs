@@ -52,17 +52,24 @@ test('Without an SLA due time a waiting lead is late one hour after creation', a
   assert.deepEqual(['waiting', 'waitingLate'].map(key => summarizePerformance([{ ...base, created: asOf - 59 * 60000 }], asOf, span).current[key]), [1, 0]);
 });
 
-test('Customers are the dealer\'s Sold leads, newest first, and the queue uses the Handoff Board lanes', async () => {
-  const { customers } = await load('data.js');
+test('Pipeline lanes hold only the dealer\'s own work: action, opportunities in progress, sold', async () => {
+  const { pipeline } = await load('data.js');
   const { demoSnapshot } = await load('mock.js');
-  assert.deepEqual(customers(demoSnapshot.leads).map(lead => lead.name), ['Sample Lead 9', 'Sample Lead 11', 'Sample Lead 13']);
-  const { summarize } = await import(pathToFileURL(resolve(__dirname, '../app/js/data/dashboard.js')).href);
-  const { policy } = await load('data.js');
-  const queue = summarize(demoSnapshot.leads, policy, demoSnapshot.asOf, 1).queue;
-  const lanes = desk => queue.filter(row => row.desk === desk).map(row => row.lead.name.replace('Sample Lead ', '')).sort();
-  assert.deepEqual(lanes('intake'), ['8']);
-  assert.deepEqual(lanes('contact'), ['1', '2', '3', '4', '5'].sort());
-  assert.deepEqual(lanes('verification'), ['7']);
+  const rows = pipeline(demoSnapshot.leads, demoSnapshot.asOf);
+  const lane = name => rows.filter(row => row.lane === name).map(row => row.lead.name.replace('Sample Lead ', ''));
+  // Critical first (overdue or flagged), then by due time.
+  assert.deepEqual(lane('action'), ['4', '1', '2', '3', '5']);
+  assert.deepEqual(rows.filter(row => row.lane === 'action').map(row => row.task), ['follow-up', 'first-contact', 'first-contact', 'follow-up', 'set-date']);
+  // Sale being checked first, then by next follow-up date.
+  assert.deepEqual(lane('progress'), ['7', '6', '15']);
+  assert.equal(rows.find(row => row.lead.name === 'Sample Lead 7').task, 'sale-check');
+  assert.deepEqual(lane('sold'), ['9', '11', '13']);
+  // Central Review (8) and closed leads that were not sold (10, 12, 14) are left out.
+  assert.equal(rows.length, 11);
+  // A new lead with no SLA recorded is due 1 hour after it arrived, like the KPI.
+  const created = demoSnapshot.asOf - 2 * 3_600_000;
+  const [row] = pipeline([{ ...demoSnapshot.leads[1], firstDue: null, created }], demoSnapshot.asOf);
+  assert.deepEqual([row.lane, row.task, row.deadline, row.critical], ['action', 'first-contact', created + 3_600_000, true]);
 });
 
 test('Portal reader pages through getAllRecords, reports hidden fields and fails closed on mixed dealers', async () => {
@@ -138,16 +145,18 @@ test('Local dealer preview is phone-sized, labelled as demo, and filters like th
   await page.locator('#period').selectOption('all');
   assert.equal(await kpi('Leads received'), '15');
   assert.equal(await page.locator('#lanes > section').count(), 3);
-  assert.equal(await page.locator('#match-count').textContent(), '7 matching leads');
-  await page.getByRole('button', { name: 'Critical only' }).click();
-  assert.equal(await page.locator('#match-count').textContent(), '3 matching leads');
-  await page.getByRole('button', { name: 'Critical only' }).click();
+  const laneCount = name => page.locator('#lanes > section.lane-' + name + ' .lane-count').textContent();
+  assert.deepEqual([await laneCount('action'), await laneCount('progress'), await laneCount('sold')], ['5 · 2 critical', '3', '3']);
+  assert.equal(await page.locator('#lanes').getByText('Sample Lead 8', { exact: true }).count(), 0);
+  await page.locator('#lead-search').fill('lead 1');
+  assert.equal(await page.locator('#match-count').textContent(), '4 matching leads');
+  await page.locator('#lead-search').fill('');
   await page.locator('#source').selectOption({ label: 'Demo social' });
   assert.equal(await kpi('Leads received'), '4');
-  assert.equal(await page.locator('#customer-list li').count(), 1);
+  assert.equal(await page.locator('#lanes > section.lane-sold li').count(), 1);
   await page.locator('#source').selectOption('');
-  assert.equal(await page.locator('#customer-list li').count(), 3);
-  await page.locator('#customer-list button[data-record]').first().click();
+  assert.equal(await page.locator('#lanes > section.lane-sold li').count(), 3);
+  await page.locator('#lanes > section.lane-sold button[data-record]').first().click();
   await page.locator('#detail-title', { hasText: 'Sample Lead 9' }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
   assert.equal((await page.request.get(base + '/app/js/ui/dashboard.js')).status(), 404);
@@ -193,7 +202,7 @@ for (const portal of [true, false]) {
       await frame.getByText('Your leads are up to date.').waitFor();
       await frame.getByText('LIVE · READ ONLY').waitFor();
       await frame.getByText('<Sample> Lead').waitFor();
-      await frame.getByText('First update overdue').waitFor();
+      await frame.getByText('First contact overdue').waitFor();
       await frame.getByRole('button', { name: 'Review <Sample> Lead' }).first().click();
       await frame.getByRole('button', { name: 'Open lead' }).click();
       assert.deepEqual(await page.frames()[1].evaluate(() => window.opened), { Entity: 'Leads', RecordID: '1234567890123456791' });
