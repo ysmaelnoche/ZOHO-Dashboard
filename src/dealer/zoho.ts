@@ -104,8 +104,10 @@ export function decodeDealerLead(record: JsonObject): Lead {
   const created = time(record.Created_Time, 'Created_Time');
   if (created === null) throw new Error('CRM omitted the lead creation time.');
   const lookup = object(record.Assigned_PH_Dealer_Contact);
-  const fullName = text(record.Full_Name) ??
-    ([record.First_Name, record.Last_Name].filter(part => typeof part === 'string' && part.trim()).join(' ') || null);
+  // CRM shows a lead as First Name + Last Name. COQL's Full_Name can be stale after a name
+  // edit (seen Dec 15), so the two name parts win when Last Name (mandatory) is present.
+  const parts = [record.First_Name, record.Last_Name].filter(part => typeof part === 'string' && part.trim()) as string[];
+  const fullName = (text(record.Last_Name) ? parts.map(part => part.trim()).join(' ') : null) ?? text(record.Full_Name);
   return {
     id: record.id, name: fullName, created,
     dealer: typeof lookup?.id === 'string' && idPattern.test(lookup.id)
@@ -225,7 +227,7 @@ export async function readDealerOptions(coql: Coql): Promise<DealerOption[]> {
 export async function readLeadsForDealer(coql: Coql, dealerId: string): Promise<DealerSnapshot> {
   if (!idPattern.test(dealerId)) throw new Error('Choose a valid dealer.');
   const asOf = Date.now();
-  const rows = await coqlRows(coql, 'select ' + [...dealerFields, dealerName].join(', ') +
+  const rows = await coqlRows(coql, 'select ' + [...dealerFields, 'First_Name', 'Last_Name', dealerName].join(', ') +
     " from Leads where Assigned_PH_Dealer_Contact = '" + dealerId + "' order by id", 'this dealer\'s leads');
   const leads: Lead[] = [];
   const seen = new Set<string>();

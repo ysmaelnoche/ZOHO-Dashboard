@@ -109,6 +109,8 @@ test('Staff view reads one dealer with a COQL filter on that dealer and rejects 
     return { data: [row('11', '900', 'A dealer'), { ...row('12', '900', 'A dealer'), PH_First_Contact_SLA_Due: '1793797320000' }], info: { more_records: false } };
   }, '900');
   assert.equal(snapshot.leads[1].firstDue, 1793797320000);
+  const { decodeDealerLead } = await load('zoho.js');
+  assert.equal(decodeDealerLead({ ...row('14', '900'), Full_Name: 'Ana Ana', First_Name: 'Ana', Last_Name: 'Cruz' }).name, 'Ana Cruz');
   assert.deepEqual(snapshot.leads.map(lead => [lead.id, lead.dealer.id, lead.dealer.name]), [['11', '900', 'A dealer'], ['12', '900', 'A dealer']]);
   await assert.rejects(readLeadsForDealer(async () => ({ data: [row('11', '900'), row('13', '901')], info: { more_records: false } }), '900'),
     /another dealer/);
