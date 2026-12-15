@@ -7,7 +7,7 @@ import { pipeline, type Lane, type PipelineRow, type Task } from './data.js';
 const lanes: Record<Lane, { title: string; note: string; empty: string }> = {
   action: { title: 'Needs your action', note: 'New leads to contact, follow-ups due today or overdue',
     empty: 'Nothing needs your action right now.' },
-  progress: { title: 'Opportunities in progress', note: 'Customers you are working on, next follow-up on schedule',
+  progress: { title: 'Opportunities in progress', note: 'Customers you have contacted, with nothing due or overdue',
     empty: 'No customers in progress.' },
   sold: { title: 'Sold · my customers', note: 'Sales verified by Central CRM, all time',
     empty: 'No sold customers yet. They appear here once your sale is verified.' },
