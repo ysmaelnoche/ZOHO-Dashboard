@@ -106,8 +106,9 @@ test('Staff view reads one dealer with a COQL filter on that dealer and rejects 
   assert.match(queries[1], /limit 200 offset 200$/);
   const snapshot = await readLeadsForDealer(async ({ select_query }) => {
     assert.match(select_query, /from Leads where Assigned_PH_Dealer_Contact = '900' order by id limit 200 offset 0$/);
-    return { data: [row('11', '900', 'A dealer'), row('12', '900', 'A dealer')], info: { more_records: false } };
+    return { data: [row('11', '900', 'A dealer'), { ...row('12', '900', 'A dealer'), PH_First_Contact_SLA_Due: '1793797320000' }], info: { more_records: false } };
   }, '900');
+  assert.equal(snapshot.leads[1].firstDue, 1793797320000);
   assert.deepEqual(snapshot.leads.map(lead => [lead.id, lead.dealer.id, lead.dealer.name]), [['11', '900', 'A dealer'], ['12', '900', 'A dealer']]);
   await assert.rejects(readLeadsForDealer(async () => ({ data: [row('11', '900'), row('13', '901')], info: { more_records: false } }), '900'),
     /another dealer/);

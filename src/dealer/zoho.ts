@@ -81,8 +81,12 @@ export async function readPortalUser(sdk: Sdk12): Promise<PortalUser> {
 
 function time(value: unknown, field: string): number | null {
   if (value === null || value === undefined || value === '') return null;
-  const parsed = typeof value === 'string' && /T\d{2}:\d{2}/.test(value) ? Date.parse(value) : NaN;
-  if (!Number.isFinite(parsed)) throw new Error('CRM returned an unexpected date in ' + field + '.');
+  // REST and getAllRecords give ISO 8601 with an offset. COQL gives some date-time fields
+  // (seen Dec 15 on PH_First_Contact_SLA_Due) as epoch milliseconds in a string.
+  const parsed = typeof value === 'string' && /T\d{2}:\d{2}/.test(value) ? Date.parse(value)
+    : typeof value === 'string' && /^\d{12,14}$/.test(value) ? Number(value)
+    : typeof value === 'number' && Number.isInteger(value) && value > 1e11 ? value : NaN;
+  if (!Number.isFinite(parsed)) throw new Error('CRM returned an unexpected date in ' + field + ' (' + JSON.stringify(value).slice(0, 40) + ').');
   return parsed;
 }
 
