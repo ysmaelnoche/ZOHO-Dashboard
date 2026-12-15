@@ -30,7 +30,9 @@ const detail = byId<HTMLDialogElement>('detail');
 
 const board = new DealerBoard();
 const trend = new ActivityChart(byId('activity-chart'));
+const dealerPick = byId<HTMLSelectElement>('dealer-pick');
 let snapshot: DealerSnapshot | undefined;
+let readForDealer: ((id: string) => Promise<DealerSnapshot>) | undefined;
 let openLead: OpenLead | undefined;
 let loading = false;
 let customerPage = 0;
@@ -276,22 +278,31 @@ async function load() {
       await loadDemo('Synthetic data loaded.');
       return;
     }
-    const { initializePortalSdk, readPortalUser, readDealerLeads } = await import('./zoho.js');
+    const { initializePortalSdk, readPortalUser, readDealerLeads, readDealerOptions, readLeadsForDealer } = await import('./zoho.js');
     const sdk = await initializePortalSdk();
     const user = await readPortalUser(sdk);
     who.textContent = user.name ? 'Signed in as ' + user.name : '';
     who.hidden = !user.name;
-    if (!user.portal) {
-      notice.hidden = false;
-      filters.hidden = true;
-      message.textContent = 'No leads loaded.';
-      return;
-    }
-    banner.textContent = 'LIVE · READ ONLY';
-    banner.hidden = false;
-    const next = await readDealerLeads(options => sdk.CRM.API.getAllRecords(options));
     const record = sdk.CRM.UI?.Record;
     if (record?.open) openLead = id => record.open({ Entity: 'Leads', RecordID: id });
+    banner.textContent = 'LIVE · READ ONLY';
+    banner.hidden = false;
+    if (!user.portal) {
+      // Staff in CRM: real numbers for one chosen dealer, read with a filter on that dealer only.
+      const coql = sdk.CRM.API.coql;
+      if (typeof coql !== 'function') throw new Error('This Zoho CRM SDK cannot read a single dealer\'s leads.');
+      const query = coql.bind(sdk.CRM.API);
+      notice.hidden = false;
+      filters.hidden = true;
+      const dealers = await readDealerOptions(query);
+      readForDealer = id => readLeadsForDealer(query, id);
+      dealerPick.replaceChildren(new Option(dealers.length ? 'Choose a dealer' : 'No dealers have leads yet', ''),
+        ...dealers.map(dealer => new Option(dealer.name + ' (' + dealer.leads + (dealer.leads === 1 ? ' lead)' : ' leads)'), dealer.id)));
+      dealerPick.disabled = !dealers.length;
+      message.textContent = 'Choose a dealer to see their dashboard.';
+      return;
+    }
+    const next = await readDealerLeads(options => sdk.CRM.API.getAllRecords(options));
     show(next);
     message.textContent = next.leads.length ? 'Your leads are up to date.' : 'No leads are assigned to you yet.';
   } catch (error) {
@@ -311,11 +322,48 @@ filters.addEventListener('change', () => {
   render();
 });
 filters.addEventListener('submit', event => event.preventDefault());
-refresh.addEventListener('click', () => void load());
-byId('preview').addEventListener('click', () => {
-  notice.hidden = true;
-  void loadDemo('Sample data only. These are not real leads.');
+refresh.addEventListener('click', () => {
+  if (readForDealer && dealerPick.value) void loadDealer();
+  else void load();
 });
+dealerPick.addEventListener('change', () => void loadDealer());
+
+/** Staff view: loads the chosen dealer's own leads only. */
+async function loadDealer() {
+  const id = dealerPick.value;
+  if (!readForDealer || loading) return;
+  if (!id) {
+    content.hidden = true;
+    filters.hidden = true;
+    snapshot = undefined;
+    message.textContent = 'Choose a dealer to see their dashboard.';
+    return;
+  }
+  loading = true;
+  dealerPick.disabled = refresh.disabled = true;
+  readError.hidden = true;
+  skeleton.hidden = false;
+  content.hidden = true;
+  const name = dealerPick.selectedOptions[0]?.textContent?.replace(/ \(\d+ leads?\)$/, '') ?? 'this dealer';
+  message.textContent = 'Loading ' + name + '\'s leads…';
+  try {
+    const next = await readForDealer(id);
+    if (dealerPick.value !== id) return;
+    source.value = '';
+    show(next);
+    message.textContent = 'Showing ' + name + '\'s dashboard, exactly as they see it.';
+  } catch (error) {
+    content.hidden = true;
+    snapshot = undefined;
+    message.textContent = 'Could not load this dealer\'s leads. Try Refresh.';
+    errorMessage.textContent = error instanceof Error ? error.message : 'Unknown error.';
+    readError.hidden = false;
+  } finally {
+    skeleton.hidden = true;
+    dealerPick.disabled = refresh.disabled = false;
+    loading = false;
+  }
+}
 content.addEventListener('click', event => {
   const target = event.target as Element;
   const record = target.closest<HTMLButtonElement>('button[data-record]');

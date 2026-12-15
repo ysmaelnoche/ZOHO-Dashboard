@@ -189,3 +189,4 @@ section.activity-panel {
 }
 .page, .intro, #content, .panel { grid-template-columns: minmax(0, 1fr); }
 select, input { min-width: 0; }
+.dealer-pick { display: grid; gap: 3px; max-width: 460px; font-size: 12px; font-weight: 700; color: var(--muted); }

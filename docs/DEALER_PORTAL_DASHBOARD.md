@@ -17,7 +17,7 @@ A probe widget web tab was shown to the **TVS PH Dealer Pilot** portal group for
 The widget therefore:
 
 - loads the SDK version the probe used (1.2) and reads Leads with `getAllRecords`, 200 per page, at most 10 pages. It applies no dealer filter of its own and nothing in the URL selects a dealer;
-- loads **no CRM data** unless the signed-in role is `Portal User`. A staff user opening the tab in CRM sees a notice and can show sample data instead;
+- for a signed-in `Portal User`, reads only what the portal returns. A **staff user** opening the tab in CRM instead chooses a dealer: the widget then reads that dealer's leads with COQL (`ZOHO.CRM.API.coql`, verified in the probe) filtered on `Assigned_PH_Dealer_Contact = <dealer id>`, so staff see exactly that dealer's dashboard with real numbers. Any returned lead for another contact stops the dashboard. Staff never see sample data in CRM;
 - **fails closed**: if leads assigned to more than one dealer contact come back, it shows an error instead of the dashboard;
 - reads no phone numbers, emails or addresses. "Open lead" hands over to the CRM record, where the portal's own field permissions apply;
 - lists any expected field that the portal profile does not return, so missing field permissions are visible rather than silently giving zero counts. It changes no field permissions.
@@ -54,9 +54,9 @@ So no automation converts PH sold leads to Accounts. Earlier Account records cam
 
 ## Install (each step needs Ysma's OK; nothing here changes existing setup)
 
-Done Dec 15, 2026 with Ysma's OK: widget **"TVS PH - Dealer My Leads Today"** (Web Tab, Zoho hosting, Index Page `/widget.html`) and web tab **"My Leads Today"** (Administrator only). It was shown to Dealer Pilot for a short review and then removed again.
+Done Dec 15, 2026 with Ysma's OK: widget **"TVS PH - Dealer My Leads Today"** (Web Tab, Zoho hosting, Index Page `/widget.html`) and web tab **"My Leads Today"** (Administrator profile). On Ysma's instruction the tab was added to **TVS PH Dealer Pilot** (View only) for all dealers and stays there. The only other portal group, "Client Portal", has staff logins and links leads by Dealer Name, so it does not get the tab.
 
-1. **Update the widget file**: edit the widget and upload the new `dist/TVS-PH-Dealer-Portal.zip`. Open the tab in CRM: it should show the staff notice and load no leads.
+1. **Update the widget file**: edit the widget and upload the new `dist/TVS-PH-Dealer-Portal.zip`. Open the tab in CRM, choose a dealer and compare with the Leads list filtered on that dealer.
 2. **Test with Dealer PH A** (time-boxed OK needed): add the tab to Dealer Pilot with View permission only, sign in as Dealer PH A, compare the counts with the portal Leads tab, then remove the tab again. Note any fields listed as not visible.
 3. **Roll out** to real dealers only after Ysma's explicit approval: add the tab to the Dealer Pilot group with View permission. Nothing else in the group (modules, conditions, field permissions) changes.
 

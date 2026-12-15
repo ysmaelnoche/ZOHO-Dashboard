@@ -23,7 +23,11 @@ interface Sdk12 {
   embeddedApp: { on(event: 'PageLoad', handler: (context: unknown) => void): void; init(): Promise<unknown> };
   CRM: {
     CONFIG: { getCurrentUser(): Promise<unknown> };
-    API: { getAllRecords(options: { Entity: 'Leads'; sort_order: 'asc' | 'desc'; per_page: number; page: number }): Promise<unknown> };
+    API: {
+      getAllRecords(options: { Entity: 'Leads'; sort_order: 'asc' | 'desc'; per_page: number; page: number }): Promise<unknown>;
+      /** Verified in the Dec 15 probe (SDK 1.2): ZOHO.CRM.API.coql({ select_query }). */
+      coql?(input: { select_query: string }): Promise<unknown>;
+    };
     UI?: { Record?: { open(data: { Entity: 'Leads'; RecordID: string }): Promise<unknown> } };
   };
 }
@@ -161,4 +165,75 @@ export async function readDealerLeads(getAllRecords: GetAllRecords): Promise<Dea
     if (object(body.info)?.more_records !== true) return finish();
   }
   throw new Error('More than ' + maxPages * pageSize + ' leads were returned. Please tell the Central CRM team.');
+}
+
+type Coql = (input: { select_query: string }) => Promise<unknown>;
+const coqlPage = 200;
+// COQL pages up to 10,000 records for one criteria (Zoho Query API overview).
+const coqlMaxPages = 50;
+const dealerName = 'Assigned_PH_Dealer_Contact.Full_Name';
+
+async function coqlRows(coql: Coql, query: string, what: string) {
+  const rows: JsonObject[] = [];
+  for (let page = 0; page < coqlMaxPages; page++) {
+    let response: unknown;
+    try {
+      response = await coql({ select_query: query + ' limit ' + coqlPage + ' offset ' + page * coqlPage });
+    } catch (error) {
+      const code = object(error)?.code;
+      throw new Error('CRM could not read ' + what + (typeof code === 'string' && /^[A-Z_]{2,50}$/.test(code) ? ' (' + code + ')' : '') + '.');
+    }
+    const body = object(response);
+    if (!body || body.data === undefined || body.data === '') return rows;
+    if (!Array.isArray(body.data)) throw new Error('CRM returned an unexpected response for ' + what + '.');
+    for (const value of body.data) {
+      const record = object(value);
+      if (!record) throw new Error('CRM returned an unexpected record for ' + what + '.');
+      rows.push(record);
+    }
+    if (object(body.info)?.more_records !== true) return rows;
+  }
+  throw new Error('Too many records for ' + what + '. Please tell the Central CRM team.');
+}
+
+export interface DealerOption { id: string; name: string; leads: number }
+
+/** Staff only: the dealer contacts that have leads assigned, for choosing whose dashboard to view. */
+export async function readDealerOptions(coql: Coql): Promise<DealerOption[]> {
+  const rows = await coqlRows(coql, 'select Assigned_PH_Dealer_Contact, ' + dealerName +
+    ' from Leads where Assigned_PH_Dealer_Contact is not null order by id', 'dealer contacts');
+  const dealers = new Map<string, DealerOption>();
+  for (const row of rows) {
+    const id = object(row.Assigned_PH_Dealer_Contact)?.id;
+    if (typeof id !== 'string' || !idPattern.test(id)) continue;
+    const option = dealers.get(id) ?? { id, name: text(row[dealerName]) ?? 'Dealer ' + id, leads: 0 };
+    option.leads++;
+    dealers.set(id, option);
+  }
+  return [...dealers.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+/**
+ * Staff only: one dealer's leads, read with a COQL filter on Assigned PH Dealer Contact,
+ * so the dashboard shows exactly what that dealer sees. The same single-dealer check as
+ * the portal reader applies: any lead for another contact stops the dashboard.
+ */
+export async function readLeadsForDealer(coql: Coql, dealerId: string): Promise<DealerSnapshot> {
+  if (!idPattern.test(dealerId)) throw new Error('Choose a valid dealer.');
+  const asOf = Date.now();
+  const rows = await coqlRows(coql, 'select ' + [...dealerFields, dealerName].join(', ') +
+    " from Leads where Assigned_PH_Dealer_Contact = '" + dealerId + "' order by id", 'this dealer\'s leads');
+  const leads: Lead[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const lookup = object(row.Assigned_PH_Dealer_Contact);
+    const lead = decodeDealerLead({ ...row, Assigned_PH_Dealer_Contact: lookup && { ...lookup, name: text(row[dealerName]) } });
+    if (lead.dealer?.id !== dealerId) {
+      throw new Error('A lead for another dealer was returned, so the dashboard is hidden.');
+    }
+    if (seen.has(lead.id)) throw new Error('CRM paging returned a duplicate lead, so the dashboard is hidden.');
+    seen.add(lead.id);
+    if (lead.created <= asOf) leads.push(lead);
+  }
+  return { leads, asOf, hiddenFields: [] };
 }

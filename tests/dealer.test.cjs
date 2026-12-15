@@ -90,6 +90,30 @@ test('Portal reader pages through getAllRecords, reports hidden fields and fails
   await assert.rejects(readDealerLeads(async () => { throw { code: 'NO_PERMISSION' }; }), /NO_PERMISSION/);
 });
 
+test('Staff view reads one dealer with a COQL filter on that dealer and rejects any other dealer\'s lead', async () => {
+  const { readDealerOptions, readLeadsForDealer } = await load('zoho.js');
+  const row = (id, dealer, name = 'Dealer ' + dealer) => ({ id, Created_Time: '2025-07-20T09:00:00+08:00', Full_Name: 'Lead ' + id,
+    Assigned_PH_Dealer_Contact: { id: dealer }, 'Assigned_PH_Dealer_Contact.Full_Name': name });
+  const queries = [];
+  const options = await readDealerOptions(async ({ select_query }) => {
+    queries.push(select_query);
+    return select_query.endsWith('offset 0') ? { data: [row('1', '901', 'B dealer'), row('2', '900', 'A dealer'), row('3', '901', 'B dealer')], info: { more_records: true } }
+      : { data: [row('4', '900', 'A dealer')], info: { more_records: false } };
+  });
+  assert.deepEqual(options, [{ id: '900', name: 'A dealer', leads: 2 }, { id: '901', name: 'B dealer', leads: 2 }]);
+  assert.equal(queries.length, 2);
+  assert.match(queries[0], /^select Assigned_PH_Dealer_Contact, Assigned_PH_Dealer_Contact\.Full_Name from Leads where Assigned_PH_Dealer_Contact is not null order by id limit 200 offset 0$/);
+  assert.match(queries[1], /limit 200 offset 200$/);
+  const snapshot = await readLeadsForDealer(async ({ select_query }) => {
+    assert.match(select_query, /from Leads where Assigned_PH_Dealer_Contact = '900' order by id limit 200 offset 0$/);
+    return { data: [row('11', '900', 'A dealer'), row('12', '900', 'A dealer')], info: { more_records: false } };
+  }, '900');
+  assert.deepEqual(snapshot.leads.map(lead => [lead.id, lead.dealer.id, lead.dealer.name]), [['11', '900', 'A dealer'], ['12', '900', 'A dealer']]);
+  await assert.rejects(readLeadsForDealer(async () => ({ data: [row('11', '900'), row('13', '901')], info: { more_records: false } }), '900'),
+    /another dealer/);
+  await assert.rejects(readLeadsForDealer(async () => ({}), "900' or id is not null"), /valid dealer/);
+});
+
 test('Local dealer preview is phone-sized, labelled as demo, and filters like the Executive and Handoff boards', async t => {
   const staging = createStagingArea();
   t.after(() => staging.dispose());
@@ -153,7 +177,12 @@ for (const portal of [true, false]) {
           CRM: { CONFIG: { getCurrentUser: async () => ({ users: [{ full_name: 'Fixture User',
             role: { name: ${JSON.stringify(portal ? 'Portal User' : 'CEO')} }, profile: { name: 'Fixture' } }] }) },
             API: { getAllRecords: async options => { window.reads = (window.reads || 0) + 1;
-              return { data: ${JSON.stringify(rows)}, info: { more_records: false } }; } },
+              return { data: ${JSON.stringify(rows)}, info: { more_records: false } }; },
+              coql: async ({ select_query }) => { (window.queries ||= []).push(select_query);
+                const rows = ${JSON.stringify(rows)}.map(row => ({ ...row,
+                  Assigned_PH_Dealer_Contact: { id: row.Assigned_PH_Dealer_Contact.id },
+                  'Assigned_PH_Dealer_Contact.Full_Name': row.Assigned_PH_Dealer_Contact.name }));
+                return { data: rows, info: { more_records: false } }; } },
             UI: { Record: { open: async input => { window.opened = input; return true; } } } } };` });
       if (url.startsWith(widget + '/')) return route.fulfill({ response: await page.request.get(base + '/app' + url.slice(widget.length)) });
       return route.abort();
@@ -169,10 +198,14 @@ for (const portal of [true, false]) {
       await frame.getByRole('button', { name: 'Open lead' }).click();
       assert.deepEqual(await page.frames()[1].evaluate(() => window.opened), { Entity: 'Leads', RecordID: '1234567890123456791' });
     } else {
-      await frame.getByText('This tab is for dealer portal users').waitFor();
+      await frame.getByText('Staff view: choose a dealer').waitFor();
+      await frame.locator('#dealer-pick').selectOption({ label: 'Fixture dealer (1 lead)' });
+      await frame.getByText("Showing Fixture dealer's dashboard, exactly as they see it.").waitFor();
+      await frame.getByText('<Sample> Lead').first().waitFor();
       assert.equal(await page.frames()[1].evaluate(() => window.reads ?? 0), 0);
-      await frame.getByRole('button', { name: 'Show sample data' }).click();
-      await frame.getByText('DEMO DATA').waitFor();
+      const queries = await page.frames()[1].evaluate(() => window.queries);
+      assert.match(queries[1], /where Assigned_PH_Dealer_Contact = '1234567890123456700' order by id limit 200 offset 0$/);
+      assert.equal(await frame.getByText('DEMO DATA').count(), 0);
     }
   });
 }
