@@ -78,3 +78,14 @@ Ysma reported that a sale did not appear under Sold. Cause: the Dealer Pilot gro
 Customer detail fields (API names checked in Setup > API names, portal field permissions checked in the group): `Phone`, `Email`, `Product`, `Payment_Preference`, `Customer_Purchase_Timeline`, `City`. They are optional: a hidden field leaves its detail blank.
 
 Loss reason: `Loss_Reason` (picklist) was turned on **read-only** in the Dealer Pilot group's Leads field permissions on Dec 18 (Ysma asked for it on the lead page). No other field permission changed.
+
+## Sold and Lost tags (Dec 18, 2026)
+
+At Ysma's request, workflow rule **PH - Tag Closed Lead Outcome** (Leads, active) tags closed leads automatically. It adds tags only and changes no field.
+
+- When: a lead is edited and **Lead Stage** is modified (any value).
+- Condition 1: Layout is TVS PH - Lead Management AND Lead Stage is Sold: add tag **Sold** (green), remove tag **Lost**.
+- Condition 2: Layout is TVS PH - Lead Management AND Lead Stage is Not Sold or Lost: add tag **Lost** (grey), remove tag **Sold**.
+- Verified: the Verify Reported Sale kiosk runs `PH_Set_Verified_Sale_Sold`, which updates `Lead_Stage` with `trigger: ["workflow"]`, so verified sales fire this rule. Lead Stage picklist checked: Prospect, Sales follow-up, Opportunity, Sold, Not Sold, Lost.
+- Not done: leads closed before Dec 18 have no tag (workflows run on later edits only). The older "Lost Lead" tag was left alone.
+- The dashboard's Sold and Lost badges come from Lead Stage, the same rule, so they are right for old leads too.
