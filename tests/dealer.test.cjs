@@ -52,7 +52,7 @@ test('Without an SLA due time a waiting lead is late one hour after creation', a
   assert.deepEqual(['waiting', 'waitingLate'].map(key => summarizePerformance([{ ...base, created: asOf - 59 * 60000 }], asOf, span).current[key]), [1, 0]);
 });
 
-test('Pipeline lanes hold only the dealer\'s own work: action, opportunities in progress, sold', async () => {
+test('Pipeline lanes hold only the dealer\'s own work: action, opportunities in progress, sold, lost', async () => {
   const { pipeline } = await load('data.js');
   const { demoSnapshot } = await load('mock.js');
   const rows = pipeline(demoSnapshot.leads, demoSnapshot.asOf);
@@ -65,8 +65,11 @@ test('Pipeline lanes hold only the dealer\'s own work: action, opportunities in 
   // A reported sale sits with the dealer's sales (being verified) ahead of verified sales, newest first.
   assert.deepEqual(lane('sold'), ['7', '9', '11', '13']);
   assert.equal(rows.find(row => row.lead.name === 'Sample Lead 7').task, 'sale-check');
-  // Central Review (8) and closed leads that were not sold (10, 12, 14) are left out.
-  assert.equal(rows.length, 11);
+  // Closed leads that were not sold sit in Lost, newest first, with the reason Central CRM recorded.
+  assert.deepEqual(lane('lost'), ['10', '12', '14']);
+  assert.equal(rows.find(row => row.lead.name === 'Sample Lead 10').lead.lossReason, 'Demo reason');
+  // Central Review (8) is left out.
+  assert.equal(rows.length, 14);
   // A new lead with no SLA recorded is due 1 hour after it arrived, like the KPI.
   const created = demoSnapshot.asOf - 2 * 3_600_000;
   const [row] = pipeline([{ ...demoSnapshot.leads[1], firstDue: null, created }], demoSnapshot.asOf);
@@ -153,13 +156,13 @@ test('Local dealer preview is phone-sized, labelled as demo, and filters like th
   await page.locator('#date-error').waitFor();
   await page.locator('#period').selectOption('all');
   assert.equal(await kpi('Leads received'), '15');
-  assert.equal(await page.locator('#lanes > section').count(), 3);
+  assert.equal(await page.locator('#lanes > section').count(), 4);
   const laneCount = name => page.locator('#lanes > section.lane-' + name + ' .lane-count').textContent();
   assert.deepEqual([await laneCount('action'), await laneCount('progress'), await laneCount('sold')], ['5 · 2 critical', '2', '4']);
   assert.equal(await page.locator('#lanes > section.lane-action .lane-breakdown').textContent(), '2 new to contact · 2 follow-ups due · 1 need a next date');
   assert.equal(await page.locator('#lanes').getByText('Sample Lead 8', { exact: true }).count(), 0);
   await page.locator('#lead-search').fill('lead 1');
-  assert.equal(await page.locator('#match-count').textContent(), '4 matching leads');
+  assert.equal(await page.locator('#match-count').textContent(), '7 matching leads');
   await page.locator('#lead-search').fill('');
   await page.locator('#source').selectOption({ label: 'Demo social' });
   assert.equal(await kpi('Leads received'), '4');
@@ -171,6 +174,13 @@ test('Local dealer preview is phone-sized, labelled as demo, and filters like th
   await page.locator('#lanes > section.lane-sold button[data-record]').nth(1).click();
   await page.locator('#detail-title', { hasText: 'Sample Lead 9' }).waitFor();
   await page.locator('#detail-body').getByText('sample9@example.test').waitFor();
+  await page.locator('#detail').getByRole('button', { name: 'Close' }).click();
+  assert.equal(await laneCount('lost'), '3');
+  await page.locator('#lanes > section.lane-lost li').first().getByText('Demo reason').waitFor();
+  await page.locator('#lanes > section.lane-lost button[data-record]').first().click();
+  await page.locator('#detail-title', { hasText: 'Sample Lead 10' }).waitFor();
+  await page.locator('#detail-body').getByText('Demo reason').waitFor();
+  await page.locator('#detail').getByRole('button', { name: 'Close' }).click();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
   assert.equal((await page.request.get(base + '/app/js/ui/dashboard.js')).status(), 404);
   assert.equal((await page.request.get(base + '/app/js/data/escalation.js')).status(), 404);

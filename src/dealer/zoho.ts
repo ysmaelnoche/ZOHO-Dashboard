@@ -21,6 +21,8 @@ export const dealerFields = [
  * Timeline and Payment Preference). Optional: a hidden field just leaves its detail blank.
  */
 export const customerFields = ['Phone', 'Email', 'Product', 'Payment_Preference', 'Customer_Purchase_Timeline', 'City'] as const;
+/** Loss Reason (API name verified Dec 18), shown read-only to Dealer Pilot dealers since Dec 18. */
+const lossField = 'Loss_Reason';
 /**
  * The Dealer Pilot portal group shows a dealer the leads assigned to them whose PH Workflow
  * Stage is With Dealer or Closed (set Dec 18 at Ysma's request). The staff view applies the
@@ -135,6 +137,7 @@ export function decodeDealerLead(record: JsonObject): DealerLead {
     attention: record.PH_Attention_Required === true,
     reason: text(record.PH_Attention_Reason), source: text(record.Lead_Source),
     customer: customerFields.some(field => has(record, field)) ? customerOf(record) : undefined,
+    lossReason: has(record, lossField) ? text(record[lossField]) : undefined,
   };
 }
 
@@ -246,7 +249,7 @@ export async function readDealerOptions(coql: Coql): Promise<DealerOption[]> {
 export async function readLeadsForDealer(coql: Coql, dealerId: string): Promise<DealerSnapshot> {
   if (!idPattern.test(dealerId)) throw new Error('Choose a valid dealer.');
   const asOf = Date.now();
-  const rows = await coqlRows(coql, 'select ' + [...dealerFields, ...customerFields, 'First_Name', 'Last_Name', dealerName].join(', ') +
+  const rows = await coqlRows(coql, 'select ' + [...dealerFields, ...customerFields, lossField, 'First_Name', 'Last_Name', dealerName].join(', ') +
     " from Leads where Assigned_PH_Dealer_Contact = '" + dealerId + "' order by id", 'this dealer\'s leads');
   const leads: DealerLead[] = [];
   const seen = new Set<string>();

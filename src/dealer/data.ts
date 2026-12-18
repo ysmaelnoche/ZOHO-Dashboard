@@ -12,7 +12,11 @@ export interface CustomerDetails {
   city: string | null;
 }
 /** A lead with the customer details the portal profile shows. Absent when a field is hidden. */
-export interface DealerLead extends Lead { customer?: CustomerDetails }
+export interface DealerLead extends Lead {
+  customer?: CustomerDetails;
+  /** Loss Reason, which Central CRM records when a lead is lost. Absent when the field is hidden. */
+  lossReason?: string | null;
+}
 
 export interface DealerSnapshot {
   leads: readonly DealerLead[];
@@ -71,8 +75,8 @@ export function summarizePerformance(leads: readonly Lead[], asOf: number, windo
 }
 export type DealerPerformance = ReturnType<typeof summarizePerformance>;
 
-export type Lane = 'action' | 'progress' | 'sold';
-export type Task = 'first-contact' | 'follow-up' | 'set-date' | 'flagged' | 'sale-check' | 'scheduled' | 'no-date' | 'sold';
+export type Lane = 'action' | 'progress' | 'sold' | 'lost';
+export type Task = 'first-contact' | 'follow-up' | 'set-date' | 'flagged' | 'sale-check' | 'scheduled' | 'no-date' | 'sold' | 'lost';
 export interface PipelineRow {
   lead: DealerLead;
   lane: Lane;
@@ -84,8 +88,9 @@ export interface PipelineRow {
 
 /**
  * The dealer's own pipeline across all dates: what needs their action now, the customers they
- * are working on, and their sales (reported and being verified, or verified Sold). Leads with
- * Central CRM (Central Review) and closed leads that were not sold are left out. The action rules are the Handoff Board's (summarize()), so the
+ * are working on, their sales (reported and being verified, or verified Sold) and the leads they
+ * lost (Lead Stage Not Sold or Lost). Leads with Central CRM (Central Review) and other closed
+ * leads are left out. The action rules are the Handoff Board's (summarize()), so the
  * first-contact count matches "Waiting for your first contact" and the follow-up counts match
  * the Executive Overview.
  */
@@ -97,7 +102,11 @@ export function pipeline(leads: readonly DealerLead[], asOf: number): PipelineRo
       rows.push({ lead, lane: 'sold', task: 'sold', deadline: null, critical: false });
       continue;
     }
-    const finished = !lead.enabled || lead.workflow === policy.closedStage || (lead.stage !== null && lostStages.includes(lead.stage));
+    if (lead.stage !== null && lostStages.includes(lead.stage)) {
+      rows.push({ lead, lane: 'lost', task: 'lost', deadline: null, critical: false });
+      continue;
+    }
+    const finished = !lead.enabled || lead.workflow === policy.closedStage;
     if (finished || lead.workflow === policy.reviewStage) continue;
     const handoff = handoffs.get(lead.id);
     const kinds = handoff?.kinds ?? [];
@@ -123,8 +132,9 @@ export function pipeline(leads: readonly DealerLead[], asOf: number): PipelineRo
     action: (a, b) => Number(b.critical) - Number(a.critical) || due(a) - due(b) || a.lead.created - b.lead.created,
     progress: (a, b) => stageRank(a) - stageRank(b) || due(a) - due(b) || a.lead.created - b.lead.created,
     // Sales being verified first, then verified sales, newest first.
+    lost: (a, b) => latest(b) - latest(a) || a.lead.id.localeCompare(b.lead.id),
     sold: (a, b) => Number(b.task === 'sale-check') - Number(a.task === 'sale-check') || latest(b) - latest(a) || a.lead.id.localeCompare(b.lead.id),
   };
-  const lanes: Lane[] = ['action', 'progress', 'sold'];
+  const lanes: Lane[] = ['action', 'progress', 'sold', 'lost'];
   return lanes.flatMap(lane => rows.filter(row => row.lane === lane).sort(order[lane]));
 }

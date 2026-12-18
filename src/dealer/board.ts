@@ -10,6 +10,8 @@ const lanes: Record<Lane, { title: string; note: string; empty: string }> = {
     empty: 'No customers in progress.' },
   sold: { title: 'Sold · my customers', note: 'Sales you reported and sales verified by Central CRM, all time',
     empty: 'No sales yet. A lead appears here as soon as you report the sale.' },
+  lost: { title: 'Lost', note: 'Leads that did not buy, with the reason Central CRM recorded, all time',
+    empty: 'No lost leads.' },
 };
 const tasks: Record<Task, [string, string]> = {
   'first-contact': ['Make first contact', 'Call the customer and record your first update on the lead.'],
@@ -20,6 +22,7 @@ const tasks: Record<Task, [string, string]> = {
   scheduled: ['Next follow-up scheduled', 'Follow up on the date set.'],
   'no-date': ['No follow-up date', 'Update the lead when anything changes.'],
   sold: ['Sold · verified', 'Your customer.'],
+  lost: ['Lost', 'This lead is closed.'],
 };
 const actionParts: Partial<Record<Task, string>> = {
   'first-contact': 'new to contact', 'follow-up': 'follow-ups due', flagged: 'flagged', 'set-date': 'need a next date',
@@ -51,9 +54,14 @@ function card(row: PipelineRow, asOf: number) {
   const { lead } = row;
   const late = row.deadline !== null && row.deadline < asOf;
   const badge = row.lane === 'action' ? (row.critical ? 'Critical' : 'Due')
-    : row.lane === 'sold' ? (row.task === 'sale-check' ? 'Being verified' : 'Sold') : lead.stage ?? 'Stage not recorded';
+    : row.lane === 'sold' ? (row.task === 'sale-check' ? 'Being verified' : 'Sold')
+    : row.lane === 'lost' ? lead.stage ?? 'Lost' : lead.stage ?? 'Stage not recorded';
   const customer = lead.customer;
-  const facts = row.lane === 'sold'
+  const facts = row.lane === 'lost'
+    ? '<dt>Loss reason</dt><dd>' + escape(lead.lossReason ?? 'Not recorded') + '</dd>' +
+      '<dt>Latest update</dt><dd>' + escape(lead.outcome ?? 'None yet') + '</dd>' +
+      '<dt>Last update</dt><dd>' + escape(lead.lastFollowUp === null ? 'Not recorded' : when(lead.lastFollowUp)) + '</dd>'
+    : row.lane === 'sold'
     ? (customer?.phone ? '<dt>Phone</dt><dd><a href="tel:' + escape(customer.phone.replace(/[^\d+]/g, '')) + '">' + escape(customer.phone) + '</a></dd>' : '') +
       (customer?.product ? '<dt>Product</dt><dd>' + escape(customer.product) + '</dd>' : '') +
       (customer?.city ? '<dt>City</dt><dd>' + escape(customer.city) + '</dd>' : '') +
@@ -65,14 +73,14 @@ function card(row: PipelineRow, asOf: number) {
   const reason = lead.attention && row.lane === 'action' ? '<small class="lane-extra">Why: ' + escape(reasonLabel(lead.reason)) + '</small>' : '';
   return '<li><div class="lane-card-top"><strong class="lead-name">' + escape(leadName(lead)) + '</strong><span class="priority' +
     (row.critical ? ' critical' : '') + '">' + escape(badge) + '</span></div>' +
-    (row.lane === 'sold' ? (row.task === 'sale-check' ? '<strong>' + escape(title(row, asOf)) + '</strong>' : '') : '<strong>' + escape(title(row, asOf)) + '</strong>') +
+    (row.lane === 'lost' ? '' : row.lane === 'sold' ? (row.task === 'sale-check' ? '<strong>' + escape(title(row, asOf)) + '</strong>' : '') : '<strong>' + escape(title(row, asOf)) + '</strong>') +
     '<dl class="lane-record">' + facts + '</dl>' + reason + reviewButton(lead) + '</li>';
 }
 
 export class DealerBoard {
   private rows: PipelineRow[] = [];
   private asOf = 0;
-  private pages: Record<Lane, number> = { action: 0, progress: 0, sold: 0 };
+  private pages: Record<Lane, number> = { action: 0, progress: 0, sold: 0, lost: 0 };
   private readonly search = byId<HTMLInputElement>('lead-search');
 
   constructor() {
@@ -106,7 +114,7 @@ export class DealerBoard {
   }
 
   private refresh(focus?: string) {
-    this.pages = { action: 0, progress: 0, sold: 0 };
+    this.pages = { action: 0, progress: 0, sold: 0, lost: 0 };
     this.render(focus);
   }
 

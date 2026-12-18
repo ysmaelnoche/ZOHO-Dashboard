@@ -214,6 +214,8 @@ function review(id: string) {
     (row ? field('Due', when(row.deadline)) : '') +
     (status?.reason ? field('Why it needs attention', status.reason) : '') +
     field('Sales stage', lead.stage ?? 'Not recorded') +
+    ((lead as DealerLead).lossReason || lead.stage === 'Not Sold' || lead.stage === 'Lost'
+      ? field('Loss reason', (lead as DealerLead).lossReason ?? 'Not recorded') : '') +
     field('Latest update', lead.outcome ?? 'None yet') +
     field('Priority', lead.priority === undefined ? 'Not visible' : lead.priority ?? 'Unrated') +
     field('Lead source', sourceLabel(lead.source)) +
