@@ -19,7 +19,7 @@ Open [the local widget](http://127.0.0.1:5000/app/widget.html). This development
 | `npm run typecheck` | Check types without emitting assets |
 | `npm test` | Test calculations, scoped pagination, standalone Edge and simulated SDK startup |
 | `npm run validate` | Build and validate both standalone editions with ZET |
-| `npm run pack` | Validate and produce `dist/TVS-PH-Daily-Operations.zip` and `dist/TVS-PH-Executive-Overview.zip` |
+| `npm run pack` | Validate and produce `dist/TVS-PH-Daily-Operations.zip`, `dist/TVS-PH-Executive-Overview.zip` and `dist/TVS-PH-Dealer-Portal.zip` |
 
 The ZET wrapper stores CLI state in the ignored `.zet-state/` directory. ZET 1.0.30 expects `dependencies.portfinder` for `run`; the project pins it in the lockfile. The setup audit found advisories in the ZET development dependency tree. The widget ZIP carries the generated app, Chart.js, Manrope font files, and the applicable licenses. Charts and fonts load from the widget package. [Chart.js integration](https://www.chartjs.org/docs/latest/getting-started/integration.html) · [Manrope license](https://fontsource.org/fonts/manrope/use)
 
@@ -49,5 +49,7 @@ The TVS Zoho setup screen shows a **Mobile Compatibility** switch for this Home 
 Close Home to leave the widget, since reloading starts another read. To roll back the Daily Operations update, reupload the previously downloaded ZIP and keep **Index Page** `/widget.html`. For a newly added Executive Overview, remove its component from the test Home page.
 
 To rebuild both widgets locally, run `npm run typecheck`, `npm test`, `npm run validate`, and `npm run pack`. [ZET commands](https://www.zoho.com/crm/developer/docs/widgets/install-cli.html)
+
+The dealer portal web tab (**My dealer dashboard**: Handoff Board lanes, Executive period filters, own performance and customers) is a separate package, `dist/TVS-PH-Dealer-Portal.zip`. See [Dealer portal dashboard](docs/DEALER_PORTAL_DASHBOARD.md) for its data rules, test results and install steps.
 
 See [architecture and metric definitions](docs/ARCHITECTURE.md) and the [original project brief](docs/PROJECT_BRIEF.md).
