@@ -1,5 +1,4 @@
-import type { Lead } from '../data/dashboard.js';
-import type { DealerSnapshot } from './data.js';
+import type { CustomerDetails, DealerLead, DealerSnapshot } from './data.js';
 
 // SDK 1.2 is the version the Dec 15 portal probe verified for portal users
 // (getCurrentUser, getAllRecords and COQL all ran inside the portal web tab).
@@ -16,6 +15,18 @@ export const dealerFields = [
   'PH_First_Contact_SLA_Due', 'PH_Last_Dealer_Follow_up_At', 'PH_Workflow_Enabled', 'PH_Attention_Required',
   'PH_Attention_Reason',
 ] as const;
+/**
+ * Customer details shown to the dealer (API names verified Dec 18 in Setup > API names; the
+ * Dealer Pilot field permissions show Phone, Email, Address, Product, Customer Purchase
+ * Timeline and Payment Preference). Optional: a hidden field just leaves its detail blank.
+ */
+export const customerFields = ['Phone', 'Email', 'Product', 'Payment_Preference', 'Customer_Purchase_Timeline', 'City'] as const;
+/**
+ * The Dealer Pilot portal group shows a dealer the leads assigned to them whose PH Workflow
+ * Stage is With Dealer or Closed (set Dec 18 at Ysma's request). The staff view applies the
+ * same rule, so it shows exactly what the dealer sees.
+ */
+export const portalWorkflowStages = ['With Dealer', 'Closed'] as const;
 
 export interface PortalUser { name: string | null; profile: string | null; role: string | null; portal: boolean }
 
@@ -99,7 +110,7 @@ function text(value: unknown): string | null {
  * Handoff Board and Executive calculations run unchanged. A field the portal profile hides
  * falls back as noted and is reported in hiddenFields.
  */
-export function decodeDealerLead(record: JsonObject): Lead {
+export function decodeDealerLead(record: JsonObject): DealerLead {
   if (typeof record.id !== 'string' || !idPattern.test(record.id)) throw new Error('CRM returned an invalid lead ID.');
   const created = time(record.Created_Time, 'Created_Time');
   if (created === null) throw new Error('CRM omitted the lead creation time.');
@@ -123,7 +134,13 @@ export function decodeDealerLead(record: JsonObject): Lead {
     lastFollowUp: time(record.PH_Last_Dealer_Follow_up_At, 'PH_Last_Dealer_Follow_up_At'),
     attention: record.PH_Attention_Required === true,
     reason: text(record.PH_Attention_Reason), source: text(record.Lead_Source),
+    customer: customerFields.some(field => has(record, field)) ? customerOf(record) : undefined,
   };
+}
+
+function customerOf(record: JsonObject): CustomerDetails {
+  return { phone: text(record.Phone), email: text(record.Email), product: text(record.Product),
+    payment: text(record.Payment_Preference), timeline: text(record.Customer_Purchase_Timeline), city: text(record.City) };
 }
 
 type GetAllRecords = Sdk12['CRM']['API']['getAllRecords'];
@@ -136,7 +153,7 @@ type GetAllRecords = Sdk12['CRM']['API']['getAllRecords'];
  */
 export async function readDealerLeads(getAllRecords: GetAllRecords): Promise<DealerSnapshot> {
   const asOf = Date.now();
-  const leads: Lead[] = [];
+  const leads: DealerLead[] = [];
   const seen = new Set<string>();
   const present = new Set<string>();
   const finish = (): DealerSnapshot => {
@@ -207,11 +224,13 @@ export interface DealerOption { id: string; name: string; leads: number }
 /** Staff only: the dealer contacts that have leads assigned, for choosing whose dashboard to view. */
 export async function readDealerOptions(coql: Coql): Promise<DealerOption[]> {
   const rows = await coqlRows(coql, 'select Assigned_PH_Dealer_Contact, ' + dealerName +
-    ' from Leads where Assigned_PH_Dealer_Contact is not null order by id', 'dealer contacts');
+    ', PH_Workflow_Stage from Leads where Assigned_PH_Dealer_Contact is not null order by id', 'dealer contacts');
   const dealers = new Map<string, DealerOption>();
   for (const row of rows) {
     const id = object(row.Assigned_PH_Dealer_Contact)?.id;
     if (typeof id !== 'string' || !idPattern.test(id)) continue;
+    const stage = text(row.PH_Workflow_Stage);
+    if (stage === null || !(portalWorkflowStages as readonly string[]).includes(stage)) continue;
     const option = dealers.get(id) ?? { id, name: text(row[dealerName]) ?? 'Dealer ' + id, leads: 0 };
     option.leads++;
     dealers.set(id, option);
@@ -227,9 +246,9 @@ export async function readDealerOptions(coql: Coql): Promise<DealerOption[]> {
 export async function readLeadsForDealer(coql: Coql, dealerId: string): Promise<DealerSnapshot> {
   if (!idPattern.test(dealerId)) throw new Error('Choose a valid dealer.');
   const asOf = Date.now();
-  const rows = await coqlRows(coql, 'select ' + [...dealerFields, 'First_Name', 'Last_Name', dealerName].join(', ') +
+  const rows = await coqlRows(coql, 'select ' + [...dealerFields, ...customerFields, 'First_Name', 'Last_Name', dealerName].join(', ') +
     " from Leads where Assigned_PH_Dealer_Contact = '" + dealerId + "' order by id", 'this dealer\'s leads');
-  const leads: Lead[] = [];
+  const leads: DealerLead[] = [];
   const seen = new Set<string>();
   for (const row of rows) {
     const lookup = object(row.Assigned_PH_Dealer_Contact);
@@ -239,7 +258,9 @@ export async function readLeadsForDealer(coql: Coql, dealerId: string): Promise<
     }
     if (seen.has(lead.id)) throw new Error('CRM paging returned a duplicate lead, so the dashboard is hidden.');
     seen.add(lead.id);
-    if (lead.created <= asOf) leads.push(lead);
+    // Same visibility as the dealer's portal group (see portalWorkflowStages).
+    const visible = lead.workflow !== null && (portalWorkflowStages as readonly string[]).includes(lead.workflow);
+    if (visible && lead.created <= asOf) leads.push(lead);
   }
   return { leads, asOf, hiddenFields: [] };
 }

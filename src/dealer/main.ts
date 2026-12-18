@@ -1,5 +1,6 @@
 import { environment } from '../config.js';
 import type { Lead } from '../data/dashboard.js';
+import type { DealerLead } from './data.js';
 import { executiveWindow } from '../data/executive.js';
 import { manilaDay } from '../data/manila.js';
 import { ActivityChart } from '../ui/activity-chart.js';
@@ -199,9 +200,16 @@ function review(id: string) {
   const status = row ? board.describe(row) : null;
   const first = lead.firstUpdate;
   const target = firstContactDue(lead);
+  const customer = (lead as DealerLead).customer;
   byId('detail-title').textContent = leadName(lead);
   byId('detail-body').innerHTML = (status ? '<p class="detail-status' + (row?.critical ? ' critical-text' : '') + '"><strong>' +
     escape(status.title) + '</strong> · ' + escape(status.action) + '</p>' : '') +
+    (customer ? '<h3 class="detail-head">Customer</h3><dl class="detail-fields">' +
+      (customer.phone ? '<dt>Phone</dt><dd><a href="tel:' + escape(customer.phone.replace(/[^\d+]/g, '')) + '">' + escape(customer.phone) + '</a></dd>' : field('Phone', 'Not recorded')) +
+      (customer.email ? '<dt>Email</dt><dd><a href="mailto:' + escape(customer.email) + '">' + escape(customer.email) + '</a></dd>' : field('Email', 'Not recorded')) +
+      field('Product', customer.product ?? 'Not recorded') + field('Payment preference', customer.payment ?? 'Not recorded') +
+      field('Buying timeline', customer.timeline ?? 'Not recorded') + field('City', customer.city ?? 'Not recorded') +
+      '</dl><h3 class="detail-head">Lead</h3>' : '') +
     '<dl class="detail-fields">' +
     (row ? field('Due', when(row.deadline)) : '') +
     (status?.reason ? field('Why it needs attention', status.reason) : '') +

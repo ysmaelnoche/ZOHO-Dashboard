@@ -1,6 +1,5 @@
-import type { Lead } from '../data/dashboard.js';
 import { byId, escape, when } from '../ui/common.js';
-import { pipeline, type Lane, type PipelineRow, type Task } from './data.js';
+import { pipeline, type DealerLead, type Lane, type PipelineRow, type Task } from './data.js';
 
 // The dealer's own pipeline: what needs their action, the customers they are working on, and
 // their sales. Only the dealer's assigned leads; leads with Central CRM are not shown.
@@ -9,28 +8,29 @@ const lanes: Record<Lane, { title: string; note: string; empty: string }> = {
     empty: 'Nothing needs your action right now.' },
   progress: { title: 'Opportunities in progress', note: 'Customers you have contacted, with nothing due or overdue',
     empty: 'No customers in progress.' },
-  sold: { title: 'Sold · my customers', note: 'Sales verified by Central CRM, all time',
-    empty: 'No sold customers yet. They appear here once your sale is verified.' },
+  sold: { title: 'Sold · my customers', note: 'Sales you reported and sales verified by Central CRM, all time',
+    empty: 'No sales yet. A lead appears here as soon as you report the sale.' },
 };
 const tasks: Record<Task, [string, string]> = {
   'first-contact': ['Make first contact', 'Call the customer and record your first update on the lead.'],
   'follow-up': ['Follow-up due', 'Contact the customer and record the follow-up on the lead.'],
   'set-date': ['Set next follow-up date', 'The customer is interested. Set the date of your next follow-up on the lead.'],
   flagged: ['Flagged for your action', 'Check the reason and update the lead.'],
-  'sale-check': ['Sale report being checked', 'Keep the proof of sale ready.'],
+  'sale-check': ['Sale reported · being verified', 'Central CRM is verifying your sale. Keep the proof of sale ready.'],
   scheduled: ['Next follow-up scheduled', 'Follow up on the date set.'],
   'no-date': ['No follow-up date', 'Update the lead when anything changes.'],
-  sold: ['Sold', 'Your customer.'],
+  sold: ['Sold · verified', 'Your customer.'],
 };
 const actionParts: Partial<Record<Task, string>> = {
   'first-contact': 'new to contact', 'follow-up': 'follow-ups due', flagged: 'flagged', 'set-date': 'need a next date',
 };
+const soldParts: Partial<Record<Task, string>> = { 'sale-check': 'being verified', sold: 'verified' };
 const reasonLabels = new Map([
   ['First Contact Overdue', 'First contact is overdue'], ['Follow-up Overdue', 'Follow-up is overdue'],
   ['Assistance Needed', 'Needs help'], ['Invalid Contact', 'Invalid contact details'], ['Sale Verification', 'Sale needs checking'],
 ]);
 const reasonLabel = (value: string | null) => reasonLabels.get(value ?? '') ?? (value?.trim() || 'Reason not recorded');
-export const leadName = (lead: Lead) => lead.name ?? 'Name unavailable';
+export const leadName = (lead: DealerLead) => lead.name ?? 'Name unavailable';
 const searchText = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/\s+/g, ' ');
 const pageSize = 4;
 
@@ -42,7 +42,7 @@ function title(row: PipelineRow, asOf: number) {
   return tasks[row.task][0];
 }
 
-export function reviewButton(lead: Lead) {
+export function reviewButton(lead: DealerLead) {
   return '<button type="button" class="review" data-record="' + escape(lead.id) + '" aria-label="Review ' +
     escape(leadName(lead)) + '">Review</button>';
 }
@@ -50,16 +50,22 @@ export function reviewButton(lead: Lead) {
 function card(row: PipelineRow, asOf: number) {
   const { lead } = row;
   const late = row.deadline !== null && row.deadline < asOf;
-  const badge = row.lane === 'action' ? (row.critical ? 'Critical' : 'Due') : lead.stage ?? 'Stage not recorded';
+  const badge = row.lane === 'action' ? (row.critical ? 'Critical' : 'Due')
+    : row.lane === 'sold' ? (row.task === 'sale-check' ? 'Being verified' : 'Sold') : lead.stage ?? 'Stage not recorded';
+  const customer = lead.customer;
   const facts = row.lane === 'sold'
-    ? '<dt>Received</dt><dd>' + escape(when(lead.created)) + '</dd><dt>Last update</dt><dd>' + escape(lead.lastFollowUp === null ? 'Not recorded' : when(lead.lastFollowUp)) + '</dd>'
+    ? (customer?.phone ? '<dt>Phone</dt><dd><a href="tel:' + escape(customer.phone.replace(/[^\d+]/g, '')) + '">' + escape(customer.phone) + '</a></dd>' : '') +
+      (customer?.product ? '<dt>Product</dt><dd>' + escape(customer.product) + '</dd>' : '') +
+      (customer?.city ? '<dt>City</dt><dd>' + escape(customer.city) + '</dd>' : '') +
+      '<dt>' + (row.task === 'sale-check' ? 'Reported' : 'Last update') + '</dt><dd>' +
+      escape(lead.lastFollowUp === null ? 'Not recorded' : when(lead.lastFollowUp)) + '</dd>'
     : '<dt>' + (row.lane === 'action' ? 'Due' : 'Next follow-up') + '</dt><dd>' +
       escape(row.deadline === null ? 'Not set' : when(row.deadline)) + (late ? ' · Past due' : '') + '</dd>' +
       '<dt>Latest update</dt><dd>' + escape(lead.outcome ?? 'None yet') + '</dd>';
   const reason = lead.attention && row.lane === 'action' ? '<small class="lane-extra">Why: ' + escape(reasonLabel(lead.reason)) + '</small>' : '';
   return '<li><div class="lane-card-top"><strong class="lead-name">' + escape(leadName(lead)) + '</strong><span class="priority' +
     (row.critical ? ' critical' : '') + '">' + escape(badge) + '</span></div>' +
-    (row.lane === 'sold' ? '' : '<strong>' + escape(title(row, asOf)) + '</strong>') +
+    (row.lane === 'sold' ? (row.task === 'sale-check' ? '<strong>' + escape(title(row, asOf)) + '</strong>' : '') : '<strong>' + escape(title(row, asOf)) + '</strong>') +
     '<dl class="lane-record">' + facts + '</dl>' + reason + reviewButton(lead) + '</li>';
 }
 
@@ -83,7 +89,7 @@ export class DealerBoard {
   }
 
   /** The dealer's pipeline across all dates. */
-  load(leads: readonly Lead[], asOf: number) {
+  load(leads: readonly DealerLead[], asOf: number) {
     this.rows = pipeline(leads, asOf);
     this.asOf = asOf;
     this.refresh();
@@ -114,8 +120,9 @@ export class DealerBoard {
       const from = Math.min(this.pages[lane] * pageSize, Math.max(0, matching.length - 1));
       const visible = matching.slice(from, from + pageSize);
       const critical = matching.filter(row => row.critical).length;
-      const breakdown = lane === 'action' && matching.length ? (Object.keys(actionParts) as Task[])
-        .map(task => [matching.filter(row => row.task === task).length, actionParts[task]] as const)
+      const parts = lane === 'action' ? actionParts : lane === 'sold' ? soldParts : {};
+      const breakdown = matching.length ? (Object.keys(parts) as Task[])
+        .map(task => [matching.filter(row => row.task === task).length, parts[task]] as const)
         .filter(([count]) => count > 0).map(([count, words]) => count + ' ' + words).join(' · ') : '';
       const pageButton = (step: number, word: string, disabled: boolean) =>
         '<button type="button" data-lane="' + lane + '" data-step="' + step + '" aria-label="' + word + ' leads for ' + escape(label) + '"' +

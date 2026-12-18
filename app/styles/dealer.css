@@ -203,3 +203,4 @@ select, input { min-width: 0; }
   #match-count { grid-column: auto; }
 }
 .lane-breakdown { flex-basis: 100%; color: var(--ink); font-size: 12px; font-weight: 650; }
+.detail-head { margin: 12px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }

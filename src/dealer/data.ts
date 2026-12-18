@@ -2,8 +2,20 @@ import { summarize, type Lead } from '../data/dashboard.js';
 import { summarizeExecutive } from '../data/executive.js';
 import { liveSettings } from '../live-settings.js';
 
+/** The customer's contact and interest details, as the dealer sees them on the lead. */
+export interface CustomerDetails {
+  phone: string | null;
+  email: string | null;
+  product: string | null;
+  payment: string | null;
+  timeline: string | null;
+  city: string | null;
+}
+/** A lead with the customer details the portal profile shows. Absent when a field is hidden. */
+export interface DealerLead extends Lead { customer?: CustomerDetails }
+
 export interface DealerSnapshot {
-  leads: readonly Lead[];
+  leads: readonly DealerLead[];
   asOf: number;
   /** Requested fields the portal profile did not return. Their rules fall back as documented. */
   hiddenFields: readonly string[];
@@ -62,7 +74,7 @@ export type DealerPerformance = ReturnType<typeof summarizePerformance>;
 export type Lane = 'action' | 'progress' | 'sold';
 export type Task = 'first-contact' | 'follow-up' | 'set-date' | 'flagged' | 'sale-check' | 'scheduled' | 'no-date' | 'sold';
 export interface PipelineRow {
-  lead: Lead;
+  lead: DealerLead;
   lane: Lane;
   task: Task;
   /** When the dealer's next step is due: first-contact target or next follow-up. */
@@ -72,12 +84,12 @@ export interface PipelineRow {
 
 /**
  * The dealer's own pipeline across all dates: what needs their action now, the customers they
- * are working on, and their sales. Leads with Central CRM (Central Review) and closed leads that
- * were not sold are left out. The action rules are the Handoff Board's (summarize()), so the
+ * are working on, and their sales (reported and being verified, or verified Sold). Leads with
+ * Central CRM (Central Review) and closed leads that were not sold are left out. The action rules are the Handoff Board's (summarize()), so the
  * first-contact count matches "Waiting for your first contact" and the follow-up counts match
  * the Executive Overview.
  */
-export function pipeline(leads: readonly Lead[], asOf: number): PipelineRow[] {
+export function pipeline(leads: readonly DealerLead[], asOf: number): PipelineRow[] {
   const handoffs = new Map(summarize(leads, policy, asOf, 1).queue.map(row => [row.lead.id, row]));
   const rows: PipelineRow[] = [];
   for (const lead of leads) {
@@ -89,23 +101,29 @@ export function pipeline(leads: readonly Lead[], asOf: number): PipelineRow[] {
     if (finished || lead.workflow === policy.reviewStage) continue;
     const handoff = handoffs.get(lead.id);
     const kinds = handoff?.kinds ?? [];
+    // A sale the dealer reported belongs with their sales while Central CRM verifies it.
+    if (kinds.includes('verification') || lead.outcome === saleReported) {
+      rows.push({ lead, lane: 'sold', task: 'sale-check', deadline: null, critical: false });
+      continue;
+    }
     const firstContact = kinds.includes('first-update');
     const deadline = firstContact ? handoff?.deadline ?? firstContactDue(lead) : handoff ? handoff.deadline : lead.nextDue;
     const overdue = deadline !== null && deadline < asOf;
-    const checking = kinds.includes('verification') || lead.outcome === saleReported;
     const flagged = lead.attention && !kinds.includes('verification');
     const task: Task | null = firstContact ? 'first-contact' : kinds.includes('follow-up') ? 'follow-up'
       : flagged ? 'flagged' : kinds.includes('missing-follow-up') ? 'set-date' : null;
     if (task) rows.push({ lead, lane: 'action', task, deadline, critical: overdue || lead.attention });
-    else rows.push({ lead, lane: 'progress', task: checking ? 'sale-check' : lead.nextDue === null ? 'no-date' : 'scheduled',
+    else rows.push({ lead, lane: 'progress', task: lead.nextDue === null ? 'no-date' : 'scheduled',
       deadline: lead.nextDue, critical: false });
   }
   const due = (row: PipelineRow) => row.deadline ?? Infinity;
-  const stageRank = (row: PipelineRow) => row.task === 'sale-check' ? 0 : row.lead.stage === policy.opportunityStage ? 1 : 2;
+  const stageRank = (row: PipelineRow) => row.lead.stage === policy.opportunityStage ? 0 : 1;
+  const latest = (row: PipelineRow) => row.lead.lastFollowUp ?? row.lead.created;
   const order: Record<Lane, (a: PipelineRow, b: PipelineRow) => number> = {
     action: (a, b) => Number(b.critical) - Number(a.critical) || due(a) - due(b) || a.lead.created - b.lead.created,
     progress: (a, b) => stageRank(a) - stageRank(b) || due(a) - due(b) || a.lead.created - b.lead.created,
-    sold: (a, b) => (b.lead.lastFollowUp ?? b.lead.created) - (a.lead.lastFollowUp ?? a.lead.created) || a.lead.id.localeCompare(b.lead.id),
+    // Sales being verified first, then verified sales, newest first.
+    sold: (a, b) => Number(b.task === 'sale-check') - Number(a.task === 'sale-check') || latest(b) - latest(a) || a.lead.id.localeCompare(b.lead.id),
   };
   const lanes: Lane[] = ['action', 'progress', 'sold'];
   return lanes.flatMap(lane => rows.filter(row => row.lane === lane).sort(order[lane]));

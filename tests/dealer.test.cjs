@@ -60,10 +60,11 @@ test('Pipeline lanes hold only the dealer\'s own work: action, opportunities in 
   // Critical first (overdue or flagged), then by due time.
   assert.deepEqual(lane('action'), ['4', '1', '2', '3', '5']);
   assert.deepEqual(rows.filter(row => row.lane === 'action').map(row => row.task), ['follow-up', 'first-contact', 'first-contact', 'follow-up', 'set-date']);
-  // Sale being checked first, then by next follow-up date.
-  assert.deepEqual(lane('progress'), ['7', '6', '15']);
+  // Opportunity stage first, then by next follow-up date.
+  assert.deepEqual(lane('progress'), ['6', '15']);
+  // A reported sale sits with the dealer's sales (being verified) ahead of verified sales, newest first.
+  assert.deepEqual(lane('sold'), ['7', '9', '11', '13']);
   assert.equal(rows.find(row => row.lead.name === 'Sample Lead 7').task, 'sale-check');
-  assert.deepEqual(lane('sold'), ['9', '11', '13']);
   // Central Review (8) and closed leads that were not sold (10, 12, 14) are left out.
   assert.equal(rows.length, 11);
   // A new lead with no SLA recorded is due 1 hour after it arrived, like the KPI.
@@ -96,21 +97,29 @@ test('Portal reader pages through getAllRecords, reports hidden fields and fails
 test('Staff view reads one dealer with a COQL filter on that dealer and rejects any other dealer\'s lead', async () => {
   const { readDealerOptions, readLeadsForDealer } = await load('zoho.js');
   const row = (id, dealer, name = 'Dealer ' + dealer) => ({ id, Created_Time: '2025-07-20T09:00:00+08:00', Full_Name: 'Lead ' + id,
-    Assigned_PH_Dealer_Contact: { id: dealer }, 'Assigned_PH_Dealer_Contact.Full_Name': name });
+    Assigned_PH_Dealer_Contact: { id: dealer }, 'Assigned_PH_Dealer_Contact.Full_Name': name, PH_Workflow_Stage: 'With Dealer' });
   const queries = [];
   const options = await readDealerOptions(async ({ select_query }) => {
     queries.push(select_query);
-    return select_query.endsWith('offset 0') ? { data: [row('1', '901', 'B dealer'), row('2', '900', 'A dealer'), row('3', '901', 'B dealer')], info: { more_records: true } }
+    return select_query.endsWith('offset 0') ? { data: [row('1', '901', 'B dealer'), row('2', '900', 'A dealer'), row('3', '901', 'B dealer'),
+      { ...row('5', '900', 'A dealer'), PH_Workflow_Stage: 'Central Review' }], info: { more_records: true } }
       : { data: [row('4', '900', 'A dealer')], info: { more_records: false } };
   });
   assert.deepEqual(options, [{ id: '900', name: 'A dealer', leads: 2 }, { id: '901', name: 'B dealer', leads: 2 }]);
   assert.equal(queries.length, 2);
-  assert.match(queries[0], /^select Assigned_PH_Dealer_Contact, Assigned_PH_Dealer_Contact\.Full_Name from Leads where Assigned_PH_Dealer_Contact is not null order by id limit 200 offset 0$/);
+  assert.match(queries[0], /^select Assigned_PH_Dealer_Contact, Assigned_PH_Dealer_Contact\.Full_Name, PH_Workflow_Stage from Leads where Assigned_PH_Dealer_Contact is not null order by id limit 200 offset 0$/);
   assert.match(queries[1], /limit 200 offset 200$/);
   const snapshot = await readLeadsForDealer(async ({ select_query }) => {
     assert.match(select_query, /from Leads where Assigned_PH_Dealer_Contact = '900' order by id limit 200 offset 0$/);
-    return { data: [row('11', '900', 'A dealer'), { ...row('12', '900', 'A dealer'), PH_First_Contact_SLA_Due: '1793797320000' }], info: { more_records: false } };
+    assert.match(select_query, /, Phone, Email, Product, Payment_Preference, Customer_Purchase_Timeline, City, /);
+    return { data: [row('11', '900', 'A dealer'), { ...row('12', '900', 'A dealer'), PH_First_Contact_SLA_Due: '1793797320000',
+      PH_Workflow_Stage: 'Closed', Phone: '0900 000 0012', Email: null, Product: 'Sample model' },
+    { ...row('15', '900', 'A dealer'), PH_Workflow_Stage: 'Central Review' }], info: { more_records: false } };
   }, '900');
+  // Like the portal group: With Dealer and Closed leads only, never Central Review.
+  assert.deepEqual(snapshot.leads.map(lead => lead.id), ['11', '12']);
+  assert.deepEqual(snapshot.leads[1].customer, { phone: '0900 000 0012', email: null, product: 'Sample model', payment: null, timeline: null, city: null });
+  assert.equal(snapshot.leads[0].customer, undefined);
   assert.equal(snapshot.leads[1].firstDue, 1793797320000);
   const { decodeDealerLead } = await load('zoho.js');
   assert.equal(decodeDealerLead({ ...row('14', '900'), Full_Name: 'Ana Ana', First_Name: 'Ana', Last_Name: 'Cruz' }).name, 'Ana Cruz');
@@ -146,8 +155,8 @@ test('Local dealer preview is phone-sized, labelled as demo, and filters like th
   assert.equal(await kpi('Leads received'), '15');
   assert.equal(await page.locator('#lanes > section').count(), 3);
   const laneCount = name => page.locator('#lanes > section.lane-' + name + ' .lane-count').textContent();
-  assert.deepEqual([await laneCount('action'), await laneCount('progress'), await laneCount('sold')], ['5 · 2 critical', '3', '3']);
-  assert.equal(await page.locator('.lane-breakdown').textContent(), '2 new to contact · 2 follow-ups due · 1 need a next date');
+  assert.deepEqual([await laneCount('action'), await laneCount('progress'), await laneCount('sold')], ['5 · 2 critical', '2', '4']);
+  assert.equal(await page.locator('#lanes > section.lane-action .lane-breakdown').textContent(), '2 new to contact · 2 follow-ups due · 1 need a next date');
   assert.equal(await page.locator('#lanes').getByText('Sample Lead 8', { exact: true }).count(), 0);
   await page.locator('#lead-search').fill('lead 1');
   assert.equal(await page.locator('#match-count').textContent(), '4 matching leads');
@@ -156,9 +165,12 @@ test('Local dealer preview is phone-sized, labelled as demo, and filters like th
   assert.equal(await kpi('Leads received'), '4');
   assert.equal(await page.locator('#lanes > section.lane-sold li').count(), 1);
   await page.locator('#source').selectOption('');
-  assert.equal(await page.locator('#lanes > section.lane-sold li').count(), 3);
-  await page.locator('#lanes > section.lane-sold button[data-record]').first().click();
+  assert.equal(await page.locator('#lanes > section.lane-sold li').count(), 4);
+  assert.equal(await page.locator('#lanes > section.lane-sold .lane-breakdown').textContent(), '1 being verified · 3 verified');
+  await page.locator('#lanes > section.lane-sold li').nth(1).getByRole('link', { name: '0900 000 0009' }).waitFor();
+  await page.locator('#lanes > section.lane-sold button[data-record]').nth(1).click();
   await page.locator('#detail-title', { hasText: 'Sample Lead 9' }).waitFor();
+  await page.locator('#detail-body').getByText('sample9@example.test').waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
   assert.equal((await page.request.get(base + '/app/js/ui/dashboard.js')).status(), 404);
   assert.equal((await page.request.get(base + '/app/js/data/escalation.js')).status(), 404);
