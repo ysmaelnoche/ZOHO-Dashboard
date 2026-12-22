@@ -21,6 +21,9 @@ for (const [source, target] of [
   ['@fontsource-variable/manrope/LICENSE', 'manrope-license.txt'],
   ['@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2', 'manrope.woff2'],
   ['@fontsource-variable/manrope/files/manrope-latin-ext-wght-normal.woff2', 'manrope-extended.woff2'],
+  ['@fontsource-variable/atkinson-hyperlegible-next/LICENSE', 'atkinson-license.txt'],
+  ['@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-wght-normal.woff2', 'atkinson.woff2'],
+  ['@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2', 'atkinson-extended.woff2'],
 ]) {
   copyFileSync(resolve(dependencies, source), resolve(output, target));
 }

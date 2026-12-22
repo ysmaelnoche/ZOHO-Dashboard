@@ -22,6 +22,13 @@ const editions = {
     'js/ui/common.js', 'js/ui/activity-chart.js',
     'js/dealer/main.js', 'js/dealer/board.js', 'js/dealer/data.js', 'js/dealer/zoho.js', 'js/dealer/mock.js',
   ] },
+  // Dealer app (portal v2). Reuses the dealer dashboard's data rules; ships next to it, not over it.
+  portal: { name: 'TVS-PH-Dealer-App', html: 'portal.html', standalone: true, modules: [
+    'styles/portal.css', 'assets/atkinson.woff2', 'assets/atkinson-extended.woff2', 'assets/atkinson-license.txt', 'assets/tvs-report-logo.png',
+    'js/config.js', 'js/live-settings.js', 'js/data/manila.js', 'js/data/dashboard.js', 'js/data/executive.js', 'js/ui/common.js',
+    'js/dealer/data.js', 'js/dealer/zoho.js',
+    'js/portal/main.js', 'js/portal/model.js', 'js/portal/views.js', 'js/portal/icons.js', 'js/portal/zoho.js', 'js/portal/mock.js',
+  ] },
 };
 const sharedAssets = [
   'styles/dashboard.css', 'styles/executive.css',

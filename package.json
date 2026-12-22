@@ -13,12 +13,13 @@
     "dev": "npm run build && node scripts/zet.cjs run",
     "validate": "npm run build && node scripts/widgets.cjs validate",
     "pack": "npm run build && node scripts/widgets.cjs pack",
-    "test": "npm run build && node --test tests/dashboard.test.cjs tests/operations.test.cjs tests/dealer.test.cjs"
+    "test": "npm run build && node --test tests/dashboard.test.cjs tests/operations.test.cjs tests/dealer.test.cjs tests/portal.test.cjs"
   },
   "dependencies": {
     "portfinder": "1.0.38"
   },
   "devDependencies": {
+    "@fontsource-variable/atkinson-hyperlegible-next": "5.3.1",
     "@fontsource-variable/manrope": "5.3.0",
     "@types/node": "20.19.43",
     "chart.js": "4.6.2",
