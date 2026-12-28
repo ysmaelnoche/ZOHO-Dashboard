@@ -109,11 +109,13 @@ export class ActivityChart {
       pointBackgroundColor: set.stroke,
       borderRadius: 4,
       maxBarThickness: 24,
-      categoryPercentage: .35,
+      categoryPercentage: points.length < 2 ? .08 : .35,
     }));
     if (this.instance && this.type === type) {
       this.instance.data.labels = labels;
-      this.instance.data.datasets.forEach((dataset, index) => { dataset.data = datasets[index].data; });
+      this.instance.data.datasets.forEach((dataset, index) => { 
+        Object.assign(dataset, { data: datasets[index].data, categoryPercentage: datasets[index].categoryPercentage });
+      });
       if (this.instance.options.scales?.y) this.instance.options.scales.y.suggestedMax = yMax;
       this.instance.setActiveElements([]);
       this.instance.tooltip?.setActiveElements([], { x: 0, y: 0 });

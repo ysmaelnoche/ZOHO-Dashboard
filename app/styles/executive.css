@@ -50,6 +50,10 @@ section#exec-scorecard { padding: 28px; background: var(--blue); color: #fff; }
 .activity-legend button:not([aria-disabled="true"]):hover { background: var(--grey-tint); }
 .activity-canvas { position: relative; height: 210px; min-width: 0; overflow: hidden; }
 #exec-activity .activity-canvas { height: 240px; }
+/* The chart takes up the height left beside a long dealer list. */
+#trend, #daily-chart { display: flex; flex-direction: column; flex: 1; }
+#trend .activity-canvas { flex: 1 0 210px; }
+#trend canvas { position: absolute; }
 .activity-fallback { color: var(--soft); }
 .executive-definitions { margin-top: 12px; color: var(--soft); font-size: 14px; }
 .executive-definitions p { max-width: 76ch; margin-top: 10px; }
