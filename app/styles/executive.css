@@ -126,6 +126,8 @@
 .priority-legend strong { color: var(--accent); }
 .priority-share { color: var(--muted); text-align: end; }
 .priority-action { font-weight: 650; }
+#exec-vehicles .executive-distribution { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px 18px; }
+#exec-vehicles .executive-distribution > div { align-items: center; }
 .stage-groups { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
 .stage-groups h3 { margin: 0 0 8px; }
 .executive-distribution { display: grid; gap: 8px; }

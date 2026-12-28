@@ -180,7 +180,7 @@ async function load() {
         const post = zrc.post.bind(zrc);
         executeEscalation = createEscalationClient(post);
       }
-      snapshot = await createZohoAdapter((path, options) => zrc.get(path, options), liveSettings, { priority: Boolean(executivePane) }).load();
+      snapshot = await createZohoAdapter((path, options) => zrc.get(path, options), liveSettings, { executive: Boolean(executivePane) }).load();
       if (sdk.CRM?.UI?.Record?.open) {
         const record = sdk.CRM.UI.Record;
         openLead = id => record.open({ Entity: 'Leads', RecordID: id });

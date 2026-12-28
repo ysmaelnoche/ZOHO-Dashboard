@@ -14,6 +14,7 @@ export interface Lead {
   stage: string | null;
   outcome: string | null;
   priority?: string | null;
+  product?: string | null;
   enabled: boolean;
   nextDue: number | null;
   firstUpdate: number | null;

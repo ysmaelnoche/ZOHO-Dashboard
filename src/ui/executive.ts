@@ -111,6 +111,7 @@ export class ExecutiveOverview {
         ' with no dealer on record <span>·</span> ' + context('First update on record', totals.firstUpdates, row => row.metrics.updated) +
         ' with a first update on record</p>';
 
+    this.renderVehicles(report);
     this.renderDealers();
     this.renderStages(report);
     this.renderActivity(activity);
@@ -168,6 +169,17 @@ export class ExecutiveOverview {
         '<p class="empty">No leads with an assigned dealer contact match these filters.</p>');
   }
 
+  private renderVehicles(report: ExecutiveReport) {
+    const { cohort, vehicles, productRead } = report;
+    byId('exec-vehicles').innerHTML =
+      '<header class="section-head"><h2>Leads by vehicle category</h2><p>Based on the product name on each lead · ' +
+      this.scopeText(report) + '</p></header>' +
+      (cohort.length && !productRead ? '<p class="empty">Zoho did not return the product field for this selection.</p>' :
+        this.distribution(vehicles, cohort, row => row.vehicle, 'Vehicle category')) +
+      '<p class="executive-context">Private Mobility covers two-wheelers. Commercial Vehicles covers three-wheelers. ' +
+      'Not classified means the product is blank or not on the model list.</p>';
+  }
+
   private renderStages(report: ExecutiveReport) {
     byId('exec-stages').innerHTML =
       '<header class="section-head"><h2>Where leads stand now</h2><p>Current CRM classifications · ' + this.scopeText(report) + '</p></header>' +
@@ -184,7 +196,7 @@ export class ExecutiveOverview {
     return '<dl class="executive-distribution">' + groups.map(({ label, count }) => {
       const title = dimension + ' · ' + label;
       const id = this.register(title, () => rows.filter(row => category(row) === label),
-        { breakdown: dimension === 'Outcome' ? 'outcome' : undefined });
+        { breakdown: dimension === 'Outcome' ? 'outcome' : dimension === 'Vehicle category' ? 'product' : undefined });
       return '<div><dt>' + escape(label) + '</dt><dd>' + this.button(id, title, count) +
         (showShare ? '<span class="executive-share">' + percent.format(count / rows.length) + '</span>' : '') +
         '<span class="distribution-track" aria-hidden="true"><span style="--share:' +

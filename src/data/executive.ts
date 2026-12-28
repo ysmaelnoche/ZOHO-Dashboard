@@ -1,6 +1,8 @@
 import { manilaDay } from './manila.js';
 import type { DealerContact, Lead, WorkflowPolicy } from './dashboard.js';
 import { phPicklists } from '../live-settings.js';
+import { vehicleCategories, vehicleCategory } from './vehicle-category.js';
+import type { VehicleCategory } from './vehicle-category.js';
 
 const dayMs = 86_400_000;
 const midnight = (date: string) => Date.parse(date + 'T00:00:00+08:00');
@@ -56,6 +58,7 @@ export interface ExecutiveLead {
   metrics: Record<keyof DealerCounts, boolean>;
   outcome: string;
   priority: string;
+  vehicle: VehicleCategory;
   hotNeedsAction: boolean;
   firstContactOverdue: boolean;
 }
@@ -115,6 +118,7 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
   const cohort: ExecutiveLead[] = [];
   const previousCohort: ExecutiveLead[] = [];
   const outcomes = new Map<string, number>();
+  const vehicles = new Map(vehicleCategories.map(label => [label, 0]));
   const priorities = new Map([...phPicklists.leadPriority, 'Unrated', 'Other', 'Unavailable'].map(label => [label as string, 0]));
 
   for (const lead of leads) {
@@ -164,7 +168,8 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
       awaiting, opportunities: opportunity, followUps: followUp, overdue, missingDate, sold: lead.stage === 'Sold' };
     const priority = lead.priority === undefined ? 'Unavailable' : category(phPicklists.leadPriority, lead.priority, 'Unrated');
     const outcome = category(phPicklists.dealerOutcome, lead.outcome, 'No outcome recorded');
-    const record = { lead, first, metrics, outcome, priority, firstContactOverdue,
+    const vehicle = vehicleCategory(lead.product);
+    const record = { lead, first, metrics, outcome, priority, vehicle, firstContactOverdue,
       hotNeedsAction: open && priority === 'Hot' && (!lead.dealer || firstContactOverdue || overdue || missingDate) };
     if (!inPeriod) {
       previousCohort.push(record);
@@ -172,6 +177,7 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
     }
     cohort.push(record);
     totals.leads++;
+    vehicles.set(vehicle, vehicles.get(vehicle)! + 1);
     totals.firstUpdates += Number(metrics.updated);
     totals.assigned += Number(metrics.assigned);
     totals.openUnassigned += Number(open && !lead.dealer);
@@ -194,6 +200,8 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
     totals, dealers: [...dealers.values()], cohort, previousCohort,
     salesLabels: policy.leadStages, workflowLabels: [...policy.activeStages, policy.closedStage],
     outcomes: [...outcomes].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
+    vehicles: [...vehicles].map(([label, count]) => ({ label, count })),
+    productRead: cohort.some(row => row.lead.product !== undefined),
     priorities: [...priorities].map(([label, count]) => ({ label, count })),
     activity: { start, end, asOf, current, previous, buckets },
     sources: [...sources.values()].sort((a, b) =>

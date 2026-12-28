@@ -6,7 +6,7 @@ export interface Detail {
   title: string;
   scope: string;
   rows: () => ExecutiveLead[];
-  breakdown?: 'source' | 'outcome' | 'overdue' | 'intake';
+  breakdown?: 'source' | 'outcome' | 'overdue' | 'intake' | 'product';
   context?: string;
   asOf: number;
   priorSources?: readonly { source: string | null; current: number; previous: number }[];
@@ -80,6 +80,7 @@ export class ExecutiveDetail {
       return detail.breakdown === 'source' ? perSource : perSource +
         rollup('By assigned dealer contact', row => row.lead.dealer?.name ?? 'Unassigned');
     }
+    if (detail.breakdown === 'product') return rollup('By product name', row => row.lead.product ?? 'Not recorded');
     const overdue = detail.breakdown === 'overdue';
     return rollup(overdue ? 'How long overdue' : 'Time since intake', row => {
       const age = (detail.asOf - (overdue ? row.lead.nextDue! : row.lead.created)) / days;

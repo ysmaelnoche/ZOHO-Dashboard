@@ -24,7 +24,7 @@ const requiredFields = [
 ] as const;
 const requestedFields = [...requiredFields, 'Full_Name'].join(',');
 const has = (record: JsonObject, key: string) => Object.prototype.hasOwnProperty.call(record, key);
-interface ReadOptions { priority?: boolean; dispatch?: 'dealer' | 'manager'; maxPages?: number }
+interface ReadOptions { executive?: boolean; dispatch?: 'dealer' | 'manager'; maxPages?: number }
 
 function object(value: unknown): JsonObject | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as JsonObject : null;
@@ -72,6 +72,7 @@ function decode(record: JsonObject): Lead {
     created, dealer: dealer(record.Assigned_PH_Dealer_Contact),
     workflow: text(record.PH_Workflow_Stage), stage: text(record.Lead_Stage), outcome: text(record.PH_Latest_Dealer_Outcome),
     priority: has(record, 'Lead_Priority') ? text(record.Lead_Priority) : undefined,
+    product: has(record, 'Product') ? text(record.Product) : undefined,
     dealerEmail: has(record, 'PH_Dealer_Email') ? text(record.PH_Dealer_Email) : undefined,
     areaSalesManager: has(record, 'PH_Area_Sales_Manager') ? dealer(record.PH_Area_Sales_Manager) : undefined,
     nextDue: date(record.Next_Action_Due), firstUpdate: date(record.First_Dealer_Update_At),
@@ -141,7 +142,7 @@ export function createZohoAdapter(get: GetLeads, config: LiveConfig, options: Re
   if (!idPattern.test(config.viewId)) throw new Error('A verified Philippine Leads custom view ID is required.');
   const fields = options.dispatch
     ? requiredFields.join(',') + (options.dispatch === 'dealer' ? ',PH_Dealer_Email' : ',PH_Area_Sales_Manager')
-    : requestedFields + (options.priority ? ',Lead_Priority' : '');
+    : requestedFields + (options.executive ? ',Lead_Priority,Product' : '');
   const pageLimit = Math.min(options.maxPages ?? maxPages, maxPages);
   const params = { cvid: config.viewId, fields, per_page: pageSize };
   return {
