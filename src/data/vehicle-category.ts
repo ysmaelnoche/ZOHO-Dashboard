@@ -5,7 +5,7 @@
  */
 const modelsByCategory = {
   'Private Mobility': ['iQube', 'Max 4R', 'Raider', 'Ntorq', 'Apache'], // two-wheelers
-  'Commercial Vehicles': ['King', 'Duramax'], // three-wheelers
+  'Commercial Vehicles': ['King', 'Duramax', 'Kargo'], // three-wheelers
 } as const;
 
 export const unclassifiedVehicle = 'Not classified';

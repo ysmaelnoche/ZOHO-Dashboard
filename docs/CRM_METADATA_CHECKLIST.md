@@ -16,7 +16,7 @@ Criteria pattern is `((1 AND 2) AND 3)`. Related Modules Criteria is disabled. T
 | --- | --- |
 | `Lead_Stage` | Prospect · Sales follow-up · Opportunity · Sold · Not Sold · Lost. Values are stage labels. Sold is not used as a verified-sale KPI. |
 | `PH_Workflow_Stage` | New · Central Review · With Dealer · Closed. Closed controls operational closure. |
-| `PH_Latest_Dealer_Outcome` | No Answer · Contacted - Interested · Contacted - Follow-up Needed · Not Interested · Invalid Contact · Need Assistance · Sale Reported. The two Contacted values indicate recorded contact evidence. No outcome alone closes a lead or verifies a sale. |
+| `PH_Latest_Dealer_Outcome` | No Answer · Contacted - Interested · Contacted - Follow-up Needed · Not Interested · Invalid Contact · Assistance Needed · Sale Reported. The two Contacted values indicate recorded contact evidence. No outcome alone closes a lead or verifies a sale. |
 | `PH_Attention_Reason` | First Contact Overdue · Follow-up Overdue · Assistance Needed · Invalid Contact · Sale Verification. Sale Verification with an explicit attention flag routes work for review. |
 | `Assigned_PH_Dealer_Contact` | Assignment lookup. Null indicates no recorded assignment. |
 | `PH_Dealer_Email` | Verified dealer-portal email. Excluded from dashboard reads. Resolved by the dealer dispatch function under the caller's CRM access. |

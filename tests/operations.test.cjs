@@ -224,13 +224,22 @@ test('Executive date windows count first updates within the corresponding Manila
   assert.equal(allTime.dealers.reduce((sum, row) => sum + row.counts.assigned, 0), allTime.totals.assigned);
 });
 
+test('Every dealer outcome used in CRM keeps its own name', async () => {
+  const { summarizeExecutive } = await import('../app/js/data/executive.js');
+  const { liveSettings: { policy } } = await import('../app/js/live-settings.js');
+  const outcomes = ['No Answer', 'Contacted - Interested', 'Contacted - Follow-up Needed', 'Not Interested', 'Invalid Contact',
+    'Assistance Needed', 'Sale Reported'];
+  const report = summarizeExecutive(outcomes.map((outcome, index) => lead(index + 1, { outcome })), policy, now, 30);
+  assert.deepEqual(report.outcomes.map(row => row.label).sort(), [...outcomes].sort());
+});
+
 test('Vehicle category comes from the product name and always adds up to all leads', async () => {
   const { vehicleCategory } = await import('../app/js/data/vehicle-category.js');
   const { executiveWindow, summarizeExecutive } = await import('../app/js/data/executive.js');
   const { liveSettings: { policy } } = await import('../app/js/live-settings.js');
   const expected = {
     'Private Mobility': ['iQube S', 'TVS iQube S 3.5kWh', 'Max 4R', ' max  4r '],
-    'Commercial Vehicles': ['King Deluxe', 'King Deluxe+', 'TVS King Duramax+', 'duramax plus'],
+    'Commercial Vehicles': ['King Deluxe', 'King Deluxe+', 'TVS King Duramax+', 'duramax plus', 'Kargo'],
     'Not classified': [null, undefined, '', '- Select Vehicle -', 'Parking inquiry', 'Max 4', 'King Deluxe / iQube S'],
   };
   for (const [category, products] of Object.entries(expected)) {
@@ -239,7 +248,7 @@ test('Vehicle category comes from the product name and always adds up to all lea
   const rows = Object.values(expected).flat().map((product, index) => lead(index + 1, { product }));
   const report = summarizeExecutive(rows, policy, now, executiveWindow(now, 'all', '', '', rows));
   assert.deepEqual(report.vehicles.map(row => [row.label, row.count]),
-    [['Private Mobility', 4], ['Commercial Vehicles', 4], ['Not classified', 7]]);
+    [['Private Mobility', 4], ['Commercial Vehicles', 5], ['Not classified', 7]]);
   assert.equal(report.vehicles.reduce((sum, row) => sum + row.count, 0), report.totals.leads);
 });
 

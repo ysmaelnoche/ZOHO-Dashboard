@@ -10,6 +10,7 @@ import type { Detail, OpenLead } from './executive-detail.js';
 const counts = new Intl.NumberFormat('en-PH');
 const date = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' });
 const fullDate = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric' });
+const time = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
 const percent = new Intl.NumberFormat('en-PH', { style: 'percent', maximumFractionDigits: 1 });
 const formatCount = (count: number) => counts.format(count);
 const range = (start: number, end: number, compact = false) => {
@@ -291,8 +292,8 @@ export class ExecutiveOverview {
     const cohort = prior ? report.previousCohort : report.cohort;
     return { title: label + ' · ' + range(start, end),
       rows: () => cohort.filter(row => {
-        const time = updates ? row.first : row.lead.created;
-        return time !== null && time >= start && time <= end;
+        const at = updates ? row.first : row.lead.created;
+        return at !== null && at >= start && at <= end;
       }),
       scope: this.periodScope(start, end, basis), asOf: report.activity.asOf, breakdown: 'source' as const };
   }
@@ -304,6 +305,8 @@ export class ExecutiveOverview {
 
   private renderActivity(activity: ExecutiveReport['activity']) {
     const { previous } = activity;
+    // Today is still running, so the prior period stops at the same time of day. Say so, or its count looks short.
+    const sameTime = previous && activity.end === activity.asOf && (activity.end - previous.end) % 86_400_000 === 0;
     const action = (start: number, end: number, updates: boolean, count: number, prior = false) => {
       const detail = this.activityDetails(start, end, updates, prior);
       return this.button(this.register(detail.title, detail.rows, detail), detail.title, count);
@@ -311,7 +314,7 @@ export class ExecutiveOverview {
     byId('exec-trend-heading').innerHTML =
       '<header class="section-head"><h2>New leads and dealer update activity</h2>' +
       '<p>' + range(activity.start, activity.end) + (previous ? ' compared with ' + range(previous.start, previous.end) : '') +
-      ' · Manila time</p></header>' +
+      (sameTime ? ', both up to ' + time.format(activity.end) : '') + ' · Manila time</p></header>' +
       '<div class="table-scroll" tabindex="0" role="region" aria-label="' + (previous ? 'Activity period comparison' : 'All-time activity') + '"><table>' +
       '<thead><tr><th scope="col">Activity</th><th scope="col">' + (previous ? 'Selected period' : 'All time') + '</th>' +
       (previous ? '<th scope="col">Prior period</th>' : '') + '</tr></thead>' +

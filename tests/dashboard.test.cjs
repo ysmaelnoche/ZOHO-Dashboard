@@ -205,6 +205,7 @@ test('Executive overview filters and sorts aggregate reports without losing the 
   const scorecard = page.getByRole('region', { name: 'Management scorecard' });
   assert.match(await scorecard.innerText(), /8 leads in PH - Central CRM Leads/);
   assert.match(await scorecard.innerText(), /7 more than prior period/);
+  assert.match(await trend.innerText(), / compared with .+, both up to 11:00\sAM · Manila time/);
   const drawer = page.getByRole('dialog');
   await scorecard.getByRole('button', { name: 'View New leads · 8' }).click();
   await drawer.getByText('8 matching leads').waitFor();
