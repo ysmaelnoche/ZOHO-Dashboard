@@ -4,8 +4,8 @@
  * the product text, so "King" also covers King Deluxe, King Deluxe+ and King Duramax+.
  */
 const modelsByCategory = {
-  'Private Mobility': ['iQube', 'Max 4R', 'Raider', 'Ntorq', 'Apache'], // two-wheelers
-  'Commercial Vehicles': ['King', 'Duramax', 'Kargo'], // three-wheelers
+  'Private Mobility': ['iQube', 'iQubes', 'Max 4R', 'Raider', 'Ntorq', 'Apache', 'XL100', '2wheel', '2 wheel', '2 wheels'], // two-wheelers
+  'Commercial Vehicles': ['King', 'Kings', 'Duramax', 'Kargo', '3 wheel', '3 wheels', 'Tri wheel'], // three-wheelers
 } as const;
 
 export const unclassifiedVehicle = 'Not classified';

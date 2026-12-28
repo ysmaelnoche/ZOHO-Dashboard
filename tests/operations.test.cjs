@@ -238,8 +238,8 @@ test('Vehicle category comes from the product name and always adds up to all lea
   const { executiveWindow, summarizeExecutive } = await import('../app/js/data/executive.js');
   const { liveSettings: { policy } } = await import('../app/js/live-settings.js');
   const expected = {
-    'Private Mobility': ['iQube S', 'TVS iQube S 3.5kWh', 'Max 4R', ' max  4r '],
-    'Commercial Vehicles': ['King Deluxe', 'King Deluxe+', 'TVS King Duramax+', 'duramax plus', 'Kargo'],
+    'Private Mobility': ['iQube S', 'TVS iQube S 3.5kWh', 'Max 4R', ' max  4r ', 'Tvs iqubes', 'TVS XL100', '2wheel electric motor'],
+    'Commercial Vehicles': ['King Deluxe', 'King Deluxe+', 'TVS King Duramax+', 'duramax plus', 'Kargo', 'Tvs kings', '3 wheels', 'Tri wheel'],
     'Not classified': [null, undefined, '', '- Select Vehicle -', 'Parking inquiry', 'Max 4', 'King Deluxe / iQube S'],
   };
   for (const [category, products] of Object.entries(expected)) {
@@ -248,7 +248,7 @@ test('Vehicle category comes from the product name and always adds up to all lea
   const rows = Object.values(expected).flat().map((product, index) => lead(index + 1, { product }));
   const report = summarizeExecutive(rows, policy, now, executiveWindow(now, 'all', '', '', rows));
   assert.deepEqual(report.vehicles.map(row => [row.label, row.count]),
-    [['Private Mobility', 4], ['Commercial Vehicles', 5], ['Not classified', 7]]);
+    [['Private Mobility', 7], ['Commercial Vehicles', 8], ['Not classified', 7]]);
   assert.equal(report.vehicles.reduce((sum, row) => sum + row.count, 0), report.totals.leads);
 });
 
