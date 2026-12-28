@@ -2,7 +2,7 @@ import { environment } from './config.js';
 import type { LeadSnapshot } from './data/dashboard.js';
 import type { ExecuteEscalation } from './data/escalation.js';
 import { createZohoAdapter } from './data/zoho.js';
-import { centralCrmView, liveSettings } from './live-settings.js';
+import { centralCrmView, emailSendingEnabled, liveSettings } from './live-settings.js';
 import { manilaDay } from './data/manila.js';
 import { byId, when } from './ui/common.js';
 import { initializeZoho } from './zoho.js';
@@ -184,7 +184,7 @@ async function load() {
       snapshot = await mockAdapter.load();
     } else {
       const { sdk, zrc } = await initializeZoho();
-      if (dailyPane && typeof zrc.post === 'function') {
+      if (emailSendingEnabled && dailyPane && typeof zrc.post === 'function') {
         const { createEscalationClient } = await import('./data/escalation.js');
         const post = zrc.post.bind(zrc);
         executeEscalation = createEscalationClient(post);

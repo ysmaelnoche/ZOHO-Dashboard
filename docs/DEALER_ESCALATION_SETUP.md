@@ -1,5 +1,7 @@
 # Dealer and Area Sales Manager escalation
 
+Sending is switched off in the packaged widget. Set `emailSendingEnabled` in `src/live-settings.ts` to `true` only for an approved test build.
+
 Daily Operations has two destinations under **Request dealer follow-up → Send to**. Select dealers, choose **Selected dealers** or **Their Area Sales Managers**, then **Check recipients**. Review the verified email addresses, lead counts, missing outcomes, and past-due counts before confirming. The manager action is a separate, manual escalation for an unresolved or urgent case. Neither action edits leads, starts a schedule, or changes existing automations.
 
 The widget calls one standalone Zoho CRM Function over the embedded request client's v8 OAuth endpoint. The function uses the authenticated organization and caller, checks the allowed Daily Operations audience, and rereads `PH - Central CRM Leads` with user scope. It resolves dealer mailboxes from `PH_Dealer_Email` and manager mailboxes from the `PH_Area_Sales_Manager` lookup. The Deluge pilot stops if an eligible lead's recipient does not match the test inbox. It refuses a stale confirmation if the recipient, lead set, deadline, or recorded outcome changes.

@@ -6,6 +6,9 @@ export const centralCrmView = {
   name: 'PH - Central CRM Leads',
 } as const;
 
+/** Email sending is unfinished and has never been live. While this is off, Daily Operations only previews requests. */
+export const emailSendingEnabled: boolean = false;
+
 export const phPicklists = {
   leadStage: ['Prospect', 'Sales follow-up', 'Opportunity', 'Sold', 'Not Sold', 'Lost'],
   workflowStage: ['New', 'Central Review', 'With Dealer', 'Closed'],

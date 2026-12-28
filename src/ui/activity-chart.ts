@@ -113,7 +113,7 @@ export class ActivityChart {
     }));
     if (this.instance && this.type === type) {
       this.instance.data.labels = labels;
-      this.instance.data.datasets.forEach((dataset, index) => { 
+      this.instance.data.datasets.forEach((dataset, index) => {
         Object.assign(dataset, { data: datasets[index].data, categoryPercentage: datasets[index].categoryPercentage });
       });
       if (this.instance.options.scales?.y) this.instance.options.scales.y.suggestedMax = yMax;

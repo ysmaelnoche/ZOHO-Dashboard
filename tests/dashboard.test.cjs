@@ -411,6 +411,12 @@ test('Embedded Home loads automatically, supports Refresh and Retry, and keeps l
           } };
       ` });
     }
+    // Sending is off in the packages. This test turns it on to keep the unfinished send steps covered.
+    if (url === widget + '/js/live-settings.js') {
+      const settings = await (await page.request.get(base + '/app/js/live-settings.js')).text();
+      assert.match(settings, /emailSendingEnabled = false/);
+      return route.fulfill({ contentType: 'text/javascript', body: settings.replace('emailSendingEnabled = false', 'emailSendingEnabled = true') });
+    }
     if (url === widget + '/js/data/mock.js') requestedMock++;
     if (url.startsWith(widget + '/')) return route.fulfill({ response: await page.request.get(base + '/app' + url.slice(widget.length)) });
     return route.abort();
