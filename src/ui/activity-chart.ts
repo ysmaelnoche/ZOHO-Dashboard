@@ -81,14 +81,14 @@ export class ActivityChart {
     });
   }
 
-  render(points: readonly ActivityPoint[], grouped = false) {
+  render(points: readonly ActivityPoint[]) {
     const WidgetChart = (window as Window & { Chart?: typeof Chart }).Chart;
     const context = WidgetChart && this.canvas.getContext('2d');
     this.controls.hidden = !context;
     this.plot.hidden = !context;
     this.fallback.hidden = Boolean(context);
     if (!WidgetChart || !context) return;
-    const type = points.length < 2 || grouped ? 'bar' : 'line';
+    const type = points.length < 2 ? 'bar' : 'line';
     const maximum = Math.max(1, ...points.flatMap(point => [point.created, point.updates]));
     const yMax = maximum * 1.11;
     const labels = points.map(point => point.label);
@@ -102,19 +102,20 @@ export class ActivityChart {
       fill: type === 'line' && index === 0,
       tension: 0,
       pointStyle: index === 0 ? 'circle' as const : 'rectRot' as const,
-      pointRadius: index === 0 ? 4 : 5,
+      // Dots on every day would hide the line over a long period.
+      pointRadius: points.length > 14 ? 0 : index === 0 ? 4 : 5,
       pointBorderColor: '#fff',
       pointBorderWidth: 1.5,
       pointHoverRadius: 7,
       pointBackgroundColor: set.stroke,
       borderRadius: 4,
       maxBarThickness: 24,
-      categoryPercentage: points.length < 2 ? .08 : .35,
+      categoryPercentage: .08,
     }));
     if (this.instance && this.type === type) {
       this.instance.data.labels = labels;
       this.instance.data.datasets.forEach((dataset, index) => {
-        Object.assign(dataset, { data: datasets[index].data, categoryPercentage: datasets[index].categoryPercentage });
+        Object.assign(dataset, { data: datasets[index].data, pointRadius: datasets[index].pointRadius });
       });
       if (this.instance.options.scales?.y) this.instance.options.scales.y.suggestedMax = yMax;
       this.instance.setActiveElements([]);

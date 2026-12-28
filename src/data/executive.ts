@@ -106,6 +106,11 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
     ...newActivity(), start: start + index * bucketSize * dayMs,
     end: Math.min(end, start + (index + 1) * bucketSize * dayMs - 1),
   }));
+  // The trend line stays daily for up to about two months, so its shape is not lost in weekly totals.
+  const trendSize = days <= 62 ? 1 : bucketSize;
+  const trend = trendSize === bucketSize ? buckets : Array.from({ length: days }, (_, index) => ({
+    ...newActivity(), start: start + index * dayMs, end: Math.min(end, start + (index + 1) * dayMs - 1),
+  }));
   const current = newActivity();
   const previous = comparison && { ...comparison, ...newActivity() };
   const totals = { leads: 0, assigned: 0, firstUpdates: 0, openUnassigned: 0, opportunities: 0,
@@ -132,6 +137,7 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
       current.created++;
       source.current++;
       buckets[Math.floor((lead.created - start) / (dayMs * bucketSize))].created++;
+      if (trend !== buckets) trend[Math.floor((lead.created - start) / dayMs)].created++;
     } else if (inPrevious) {
       previous.created++;
       source.previous++;
@@ -143,6 +149,7 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
       if (inPeriod && first >= start && first <= end) {
         current.updates++;
         buckets[Math.floor((first - start) / (dayMs * bucketSize))].updates++;
+        if (trend !== buckets) trend[Math.floor((first - start) / dayMs)].updates++;
       } else if (inPrevious && first >= previous.start && first <= previous.end) {
         previous.updates++;
       }
@@ -203,7 +210,7 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
     vehicles: [...vehicles].map(([label, count]) => ({ label, count })),
     productRead: cohort.some(row => row.lead.product !== undefined),
     priorities: [...priorities].map(([label, count]) => ({ label, count })),
-    activity: { start, end, asOf, current, previous, buckets },
+    activity: { start, end, asOf, current, previous, buckets, trend },
     sources: [...sources.values()].sort((a, b) =>
       b.current - a.current || b.previous - a.previous || (a.source ?? '').localeCompare(b.source ?? '')),
     salesStages: [...salesStages].map(([label, count]) => ({ label, count })),

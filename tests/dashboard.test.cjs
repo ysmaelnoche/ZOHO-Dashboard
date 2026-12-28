@@ -307,7 +307,8 @@ test('Executive overview filters and sorts aggregate reports without losing the 
   await drawer.getByRole('button', { name: 'Close' }).click();
   await leadSource.selectOption('');
   await reportingPeriod.selectOption('30');
-  assert.equal((await chartState()).type, 'bar');
+  assert.equal((await chartState()).type, 'line');
+  assert.equal((await chartState()).series[0].length, 30);
   assert.equal((await chartState()).animation, false);
   const groupedId = (await chartState()).id;
   await page.getByRole('combobox', { name: 'Lead source' }).selectOption({ label: 'Demo form' });

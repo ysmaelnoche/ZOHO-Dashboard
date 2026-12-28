@@ -242,6 +242,12 @@ dialog::backdrop { background: rgb(19 33 60 / .5); }
   .sidebar { position: static; flex-wrap: wrap; padding-block: 12px 8px; }
   .anchors { order: 1; flex-basis: 100%; margin-inline-start: -14px; }
   section[id] { scroll-margin-block-start: 16px; }
+  /* Inside Zoho Home the table needs the badge's room to show every column. */
+  #analysis tbody th[data-initials] { min-width: 96px; padding-inline-start: 0; }
+  #analysis tbody th[data-initials]::before { content: none; }
+  #analysis :is(th, td) { padding-inline: 5px; }
+  #analysis :is(th, td):first-child { padding-inline-start: 0; }
+  #analysis :is(th, td):last-child { padding-inline-end: 0; }
 }
 @media (max-width: 900px) {
   .report-grid, .lanes { grid-template-columns: minmax(0, 1fr); }
