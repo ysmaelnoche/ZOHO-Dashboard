@@ -1,6 +1,8 @@
 import { manilaDay } from './manila.js';
 import type { DealerContact, Lead, WorkflowPolicy } from './dashboard.js';
 import { phPicklists } from '../live-settings.js';
+import { vehicleCategories, vehicleCategory } from './vehicle-category.js';
+import type { VehicleCategory } from './vehicle-category.js';
 
 const dayMs = 86_400_000;
 const midnight = (date: string) => Date.parse(date + 'T00:00:00+08:00');
@@ -56,6 +58,7 @@ export interface ExecutiveLead {
   metrics: Record<keyof DealerCounts, boolean>;
   outcome: string;
   priority: string;
+  vehicle: VehicleCategory;
   hotNeedsAction: boolean;
   firstContactOverdue: boolean;
 }
@@ -103,6 +106,11 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
     ...newActivity(), start: start + index * bucketSize * dayMs,
     end: Math.min(end, start + (index + 1) * bucketSize * dayMs - 1),
   }));
+  // The trend line stays daily for up to about two months, so its shape is not lost in weekly totals.
+  const trendSize = days <= 62 ? 1 : bucketSize;
+  const trend = trendSize === bucketSize ? buckets : Array.from({ length: days }, (_, index) => ({
+    ...newActivity(), start: start + index * dayMs, end: Math.min(end, start + (index + 1) * dayMs - 1),
+  }));
   const current = newActivity();
   const previous = comparison && { ...comparison, ...newActivity() };
   const totals = { leads: 0, assigned: 0, firstUpdates: 0, openUnassigned: 0, opportunities: 0,
@@ -115,6 +123,7 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
   const cohort: ExecutiveLead[] = [];
   const previousCohort: ExecutiveLead[] = [];
   const outcomes = new Map<string, number>();
+  const vehicles = new Map(vehicleCategories.map(label => [label, 0]));
   const priorities = new Map([...phPicklists.leadPriority, 'Unrated', 'Other', 'Unavailable'].map(label => [label as string, 0]));
 
   for (const lead of leads) {
@@ -128,6 +137,7 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
       current.created++;
       source.current++;
       buckets[Math.floor((lead.created - start) / (dayMs * bucketSize))].created++;
+      if (trend !== buckets) trend[Math.floor((lead.created - start) / dayMs)].created++;
     } else if (inPrevious) {
       previous.created++;
       source.previous++;
@@ -139,6 +149,7 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
       if (inPeriod && first >= start && first <= end) {
         current.updates++;
         buckets[Math.floor((first - start) / (dayMs * bucketSize))].updates++;
+        if (trend !== buckets) trend[Math.floor((first - start) / dayMs)].updates++;
       } else if (inPrevious && first >= previous.start && first <= previous.end) {
         previous.updates++;
       }
@@ -164,7 +175,8 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
       awaiting, opportunities: opportunity, followUps: followUp, overdue, missingDate, sold: lead.stage === 'Sold' };
     const priority = lead.priority === undefined ? 'Unavailable' : category(phPicklists.leadPriority, lead.priority, 'Unrated');
     const outcome = category(phPicklists.dealerOutcome, lead.outcome, 'No outcome recorded');
-    const record = { lead, first, metrics, outcome, priority, firstContactOverdue,
+    const vehicle = vehicleCategory(lead.product);
+    const record = { lead, first, metrics, outcome, priority, vehicle, firstContactOverdue,
       hotNeedsAction: open && priority === 'Hot' && (!lead.dealer || firstContactOverdue || overdue || missingDate) };
     if (!inPeriod) {
       previousCohort.push(record);
@@ -172,6 +184,7 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
     }
     cohort.push(record);
     totals.leads++;
+    vehicles.set(vehicle, vehicles.get(vehicle)! + 1);
     totals.firstUpdates += Number(metrics.updated);
     totals.assigned += Number(metrics.assigned);
     totals.openUnassigned += Number(open && !lead.dealer);
@@ -194,8 +207,10 @@ export function summarizeExecutive(leads: readonly Lead[], policy: WorkflowPolic
     totals, dealers: [...dealers.values()], cohort, previousCohort,
     salesLabels: policy.leadStages, workflowLabels: [...policy.activeStages, policy.closedStage],
     outcomes: [...outcomes].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
+    vehicles: [...vehicles].map(([label, count]) => ({ label, count })),
+    productRead: cohort.some(row => row.lead.product !== undefined),
     priorities: [...priorities].map(([label, count]) => ({ label, count })),
-    activity: { start, end, asOf, current, previous, buckets },
+    activity: { start, end, asOf, current, previous, buckets, trend },
     sources: [...sources.values()].sort((a, b) =>
       b.current - a.current || b.previous - a.previous || (a.source ?? '').localeCompare(b.source ?? '')),
     salesStages: [...salesStages].map(([label, count]) => ({ label, count })),

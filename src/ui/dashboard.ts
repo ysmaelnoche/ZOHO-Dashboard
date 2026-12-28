@@ -1,7 +1,7 @@
 import { manilaDay } from '../data/manila.js';
 import type { Desk, Handoff, IssueKind, Lead, OverviewMetric, Report } from '../data/dashboard.js';
 import { ActivityChart } from './activity-chart.js';
-import { byId, escape, table, when } from './common.js';
+import { byId, escape, initials, table, when } from './common.js';
 const leadDate = new Intl.DateTimeFormat('en-PH', {
   timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric',
 });
@@ -65,7 +65,8 @@ function card(row: Handoff, asOf: number) {
   const issue = title(row, asOf);
   const reason = row.lead.attention ? reasonLabel(row.lead.reason) : '';
   const additional = row.kinds.slice(1).filter(kind => kind !== 'attention').map(kind => issues[kind][0]).join(' · ');
-  return '<li><div class="lane-card-top"><strong class="lead-name">' + escape(leadName(row.lead)) +
+  return '<li><div class="lane-card-top' + (row.critical ? ' late' : '') + '" data-initials="' + escape(initials(leadName(row.lead))) +
+    '"><strong class="lead-name">' + escape(leadName(row.lead)) +
     '</strong><span class="priority ' + (row.critical ? 'critical' : '') + '">' + priority + '</span></div>' +
     '<strong>' + issue + '</strong><dl class="lane-record"><dt>Assigned to</dt><dd>' + escape(owner(row)) +
     '</dd><dt>Due</dt><dd>' + escape(when(row.deadline)) + status + '</dd></dl>' +
@@ -158,7 +159,7 @@ export class Board {
         report.dealers.map(row => [
           row.dealer.name, String(row.assigned), String(row.awaiting), String(row.updated),
           String(row.followedUp), String(row.overdue),
-        ])) : '<p class="empty">No dealer assignments match these filters.</p>') +
+        ]), true) : '<p class="empty">No dealer assignments match these filters.</p>') +
       '<p class="queue-notice">Counts are grouped by the dealer currently assigned. A lead can have both a first update and a follow-up.</p>' +
       '<details class="chart-data"><summary>Recorded lead stages</summary><p class="queue-notice">Includes leads from all dates in this CRM view. Sold is the stage recorded in CRM.</p>' +
       table('Recorded lead stages', ['CRM lead stage', 'Leads'], report.salesStages.map(row => [row.label, String(row.count)])) +
@@ -171,7 +172,7 @@ export class Board {
           '<th scope="col">Reason</th><th scope="col">Leads</th><th scope="col">Past due</th><th scope="col">Oldest lead</th>' +
           '</tr></thead><tbody>' + report.attentionGroups.map(group =>
             '<tr><th scope="row"><button type="button" data-reason="' + escape(group.key) + '">' + escape(reasonLabel(group.label)) + '</button></th>' +
-            '<td>' + group.count + '</td><td' + (group.overdue ? ' class="critical-text"' : '') + '>' + group.overdue +
+            '<td>' + group.count + '</td><td' + (group.overdue ? ' class="critical-text"' : ' class="zero"') + '>' + group.overdue +
             '</td><td>' + leadDate.format(group.oldestCreated) + '</td></tr>').join('') + '</tbody></table>' +
           '<p class="triage-note">Select a reason to see its leads. Past due uses the due date in the work queue. Oldest lead shows when it was added to CRM.</p>'
         : '<p class="empty">No leads need attention with these filters.</p>');

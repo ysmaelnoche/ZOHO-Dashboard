@@ -113,6 +113,14 @@ export function buildExecutiveWorkbook(workbook: Workbook, report: ExecutiveRepo
   ];
   for (const row of pipeline) countRow(summary, row, { total: row[0] === 'Total leads' });
   summary.addRow([]).height = 10;
+  heading(summary, ['Vehicle category', 'Total', 'Notes']);
+  if (report.productRead || !totals.leads) {
+    const notes = ['Two-wheelers, by product name.', 'Three-wheelers, by product name.', 'Product is blank or not on the model list.'];
+    report.vehicles.forEach(({ label, count }, index) => countRow(summary, [label, count, notes[index]]));
+  } else {
+    line(summary, summary.rowCount + 1, 'Zoho did not return the product field.', 22);
+  }
+  summary.addRow([]).height = 10;
   heading(summary, ['Follow-up priorities', 'Total', 'Notes']);
   const followUps: SheetRow[] = [
     ['Follow-ups needed', totals.followUps, ''],

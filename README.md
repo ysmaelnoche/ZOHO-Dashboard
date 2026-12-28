@@ -21,7 +21,7 @@ Open [the local widget](http://127.0.0.1:5000/app/widget.html). This development
 | `npm run validate` | Build and validate both standalone editions with ZET |
 | `npm run pack` | Validate and produce `dist/TVS-PH-Daily-Operations.zip` and `dist/TVS-PH-Executive-Overview.zip` |
 
-The ZET wrapper stores CLI state in the ignored `.zet-state/` directory. ZET 1.0.30 expects `dependencies.portfinder` for `run`; the project pins it in the lockfile. The setup audit found advisories in the ZET development dependency tree. The widget ZIP carries the generated app, Chart.js, Manrope font files, and the applicable licenses. Charts and fonts load from the widget package. [Chart.js integration](https://www.chartjs.org/docs/latest/getting-started/integration.html) · [Manrope license](https://fontsource.org/fonts/manrope/use)
+The ZET wrapper stores CLI state in the ignored `.zet-state/` directory. ZET 1.0.30 expects `dependencies.portfinder` for `run`; the project pins it in the lockfile. The setup audit found advisories in the ZET development dependency tree. The widget ZIP carries the generated app, Chart.js, Atkinson Hyperlegible Next font files, and the applicable licenses. Charts and fonts load from the widget package. [Chart.js integration](https://www.chartjs.org/docs/latest/getting-started/integration.html) · [Font license](https://fontsource.org/fonts/atkinson-hyperlegible-next/use)
 
 ## Mobile web layout
 

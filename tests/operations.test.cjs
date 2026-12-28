@@ -224,6 +224,34 @@ test('Executive date windows count first updates within the corresponding Manila
   assert.equal(allTime.dealers.reduce((sum, row) => sum + row.counts.assigned, 0), allTime.totals.assigned);
 });
 
+test('Every dealer outcome used in CRM keeps its own name', async () => {
+  const { summarizeExecutive } = await import('../app/js/data/executive.js');
+  const { liveSettings: { policy } } = await import('../app/js/live-settings.js');
+  const outcomes = ['No Answer', 'Contacted - Interested', 'Contacted - Follow-up Needed', 'Not Interested', 'Invalid Contact',
+    'Assistance Needed', 'Sale Reported'];
+  const report = summarizeExecutive(outcomes.map((outcome, index) => lead(index + 1, { outcome })), policy, now, 30);
+  assert.deepEqual(report.outcomes.map(row => row.label).sort(), [...outcomes].sort());
+});
+
+test('Vehicle category comes from the product name and always adds up to all leads', async () => {
+  const { vehicleCategory } = await import('../app/js/data/vehicle-category.js');
+  const { executiveWindow, summarizeExecutive } = await import('../app/js/data/executive.js');
+  const { liveSettings: { policy } } = await import('../app/js/live-settings.js');
+  const expected = {
+    'Private Mobility': ['iQube S', 'TVS iQube S 3.5kWh', 'Max 4R', ' max  4r ', 'Tvs iqubes', 'TVS XL100', '2wheel electric motor'],
+    'Commercial Vehicles': ['King Deluxe', 'King Deluxe+', 'TVS King Duramax+', 'duramax plus', 'Kargo', 'Tvs kings', '3 wheels', 'Tri wheel'],
+    'Not classified': [null, undefined, '', '- Select Vehicle -', 'Parking inquiry', 'Max 4', 'King Deluxe / iQube S'],
+  };
+  for (const [category, products] of Object.entries(expected)) {
+    for (const product of products) assert.equal(vehicleCategory(product), category, String(product));
+  }
+  const rows = Object.values(expected).flat().map((product, index) => lead(index + 1, { product }));
+  const report = summarizeExecutive(rows, policy, now, executiveWindow(now, 'all', '', '', rows));
+  assert.deepEqual(report.vehicles.map(row => [row.label, row.count]),
+    [['Private Mobility', 7], ['Commercial Vehicles', 8], ['Not classified', 7]]);
+  assert.equal(report.vehicles.reduce((sum, row) => sum + row.count, 0), report.totals.leads);
+});
+
 test('Assignment share keeps the five largest contacts and reconciles the remainder', async () => {
   const { summarizeAssignments } = await import('../app/js/data/executive.js');
   const assignments = [0, 2, 7, 5, 3, 4, 6, 1].map(count => ({ label: 'Contact ' + count, count }));
@@ -261,9 +289,12 @@ test('Executive Excel workbook reconciles filtered totals and contains only aggr
   assert.match(summary.getCell('B5').text, /DEMO DATA/);
   assert.match(summary.getCell('B3').text, /Jul 26, 2025 to Jul 27, 2025/);
   assert.equal(summary.getCell('B4').value, 'Demo web');
-  const metrics = Object.fromEntries(summary.getRows(9, 13).map(row => [row.getCell(1).value, row.getCell(2).value]));
+  const metrics = Object.fromEntries(summary.getRows(9, 18).map(row => [row.getCell(1).value, row.getCell(2).value]));
   assert.equal(metrics['Total leads'], 1);
   assert.equal(metrics['First update in period'], 1);
+  assert.equal(metrics['Private Mobility'], 0);
+  assert.equal(metrics['Commercial Vehicles'], 1);
+  assert.equal(metrics['Not classified'], 0);
   assert.equal(metrics['Overdue follow-ups'], 0);
   const dealers = saved.getWorksheet('Dealer performance');
   assert.equal(dealers.getCell('A6').value, 'Demo Metro desk');

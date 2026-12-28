@@ -13,6 +13,7 @@
   <a class="skip" href="#main">Skip to report</a>
   <div class="station" id="overview" tabindex="-1">
     <aside class="sidebar">
+      <img class="logo" src="./assets/tvs-report-logo.png" alt="TVS Motor" width="110" height="22">
       <p class="sidebar-title" id="workspace-title">Daily Operations</p>
       <!-- widget:both -->
       <nav class="view-navigation" aria-label="Dashboard views">
@@ -41,8 +42,9 @@
 
     <main id="main" class="layout">
       <header class="intro">
-        <div class="headline"><h1 id="dashboard-title" tabindex="-1">CRM handoff board</h1><p>PH - Central CRM Leads <span>Manila time</span></p></div>
+        <div class="headline"><h1 id="dashboard-title" tabindex="-1">CRM handoff board</h1><p>PH - Central CRM Leads<span>Manila time</span></p></div>
         <div class="report-toolbar">
+          <div class="report-actions">
           <form id="filters" class="filters" aria-label="Report filters">
             <label><span id="period-label">New leads from</span><select id="period"><option value="7">Last 7 days</option><option value="1">Today</option><option value="30">Last 30 days</option></select></label>
             <!-- widget:executive -->
@@ -60,8 +62,16 @@
             </div>
             <!-- /widget:executive -->
             <label>Lead source<select id="source" disabled><option value="">All sources</option></select></label>
-            <button class="quiet" type="button" id="refresh">Refresh</button>
+            <button class="quiet with-icon" type="button" id="refresh"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 9a6.5 6.5 0 1 1-2-4.7L15.5 6"/><path d="M15.5 2.5V6H12"/></svg>Refresh</button>
           </form>
+          <!-- widget:executive -->
+          <div id="exec-export-actions" class="exec-export-actions" hidden>
+            <button id="exec-export" class="with-icon" type="button" disabled><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5v8.5"/><path d="m5.5 7.5 3.5 3.5 3.5-3.5"/><path d="M3 15h12"/></svg>Export to Excel</button>
+            <p id="exec-export-status" role="status"></p>
+            <a id="exec-export-download" hidden>Download again</a>
+          </div>
+          <!-- /widget:executive -->
+          </div>
           <div class="read-status">
             <p id="message" role="status">Loading dashboard…</p>
             <p id="updated" hidden></p>
@@ -93,18 +103,21 @@
         <!-- /widget:daily -->
         <!-- widget:executive -->
         <div class="skeleton-view" id="executive-skeleton" hidden>
-          <div class="executive-hero">
-            <div class="skeleton-surface">
-              <span class="skeleton-heading"></span>
-              <div class="skeleton-scorecard">
-                <div class="skeleton-stat"><span></span></div>
-                <div class="skeleton-stat"><span></span></div>
-                <div class="skeleton-stat"><span></span></div>
-                <div class="skeleton-stat"><span></span></div>
-              </div>
+          <div class="skeleton-surface skeleton-summary">
+            <span class="skeleton-heading"></span>
+            <div class="metric-grid">
+              <div class="skeleton-stat"><span></span></div>
+              <div class="skeleton-stat"><span></span></div>
+              <div class="skeleton-stat"><span></span></div>
+              <div class="skeleton-stat"><span></span></div>
             </div>
+          </div>
+          <div class="executive-hero">
             <div class="skeleton-surface skeleton-chart">
               <span class="skeleton-heading"></span><span class="skeleton-toolbar"></span><div></div>
+            </div>
+            <div class="skeleton-surface skeleton-table">
+              <span class="skeleton-heading"></span><span></span><span></span><span></span>
             </div>
           </div>
           <div class="skeleton-surface skeleton-table">
@@ -129,32 +142,32 @@
           <div class="lanes" id="lanes"></div>
         </section>
         <div class="report-grid">
-          <section id="analysis" aria-label="Dealer follow-up" tabindex="-1"></section>
-          <section id="attention" aria-label="Issues to check" tabindex="-1"></section>
-          <section id="attention-triage" aria-label="Why leads need attention"></section>
-          <section id="trend" class="activity-panel" aria-label="New leads and first dealer updates">
-            <div id="daily-trend-heading"></div>
-            <div id="daily-chart"></div>
-            <div id="daily-trend-table"></div>
-          </section>
+          <div class="report-column">
+            <section id="analysis" aria-label="Dealer follow-up" tabindex="-1"></section>
+            <section id="attention-triage" aria-label="Why leads need attention"></section>
+          </div>
+          <div class="report-column">
+            <section id="attention" aria-label="Issues to check" tabindex="-1"></section>
+            <section id="trend" class="activity-panel" aria-label="New leads and first dealer updates">
+              <div id="daily-trend-heading"></div>
+              <div id="daily-chart"></div>
+              <div id="daily-trend-table"></div>
+            </section>
+          </div>
         </div>
       </div>
       <!-- /widget:daily -->
 
       <!-- widget:executive -->
       <div id="executive-content" hidden>
-        <div class="exec-export-actions">
-          <button id="exec-export" type="button" disabled>Export to Excel</button>
-          <p id="exec-export-status" role="status"></p>
-          <a id="exec-export-download" hidden>Download again</a>
-        </div>
+        <section id="exec-scorecard" aria-label="Management scorecard"></section>
         <div class="executive-hero">
-          <section id="exec-scorecard" aria-label="Management scorecard"></section>
           <section id="exec-activity" class="activity-panel" aria-label="Activity over time" tabindex="-1">
             <div id="exec-trend-heading"></div>
             <div id="exec-chart"></div>
             <div id="exec-trend-table"></div>
           </section>
+          <section id="exec-vehicles" aria-label="Leads by vehicle category"></section>
         </div>
         <section id="exec-dealers" aria-label="Dealer performance" tabindex="-1">
           <div class="executive-toolbar">

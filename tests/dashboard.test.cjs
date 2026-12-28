@@ -205,6 +205,7 @@ test('Executive overview filters and sorts aggregate reports without losing the 
   const scorecard = page.getByRole('region', { name: 'Management scorecard' });
   assert.match(await scorecard.innerText(), /8 leads in PH - Central CRM Leads/);
   assert.match(await scorecard.innerText(), /7 more than prior period/);
+  assert.match(await trend.innerText(), / compared with .+, both up to 11:00\sAM · Manila time/);
   const drawer = page.getByRole('dialog');
   await scorecard.getByRole('button', { name: 'View New leads · 8' }).click();
   await drawer.getByText('8 matching leads').waitFor();
@@ -213,6 +214,12 @@ test('Executive overview filters and sorts aggregate reports without losing the 
   const outcomes = page.getByRole('region', { name: 'Follow-up outcomes' });
   await outcomes.getByRole('button', { name: 'Outcome · Sale Reported · 2' }).click();
   await drawer.getByText('2 matching leads').waitFor();
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  const vehicles = page.getByRole('region', { name: 'Leads by vehicle category' });
+  await vehicles.getByRole('button', { name: 'Vehicle category · Commercial Vehicles · 4' }).waitFor();
+  await vehicles.getByRole('button', { name: 'Vehicle category · Not classified · 2' }).click();
+  await drawer.getByText('2 matching leads').waitFor();
+  assert.match(await drawer.getByRole('region', { name: 'By product name' }).innerText(), /- Select Vehicle -/);
   await drawer.getByRole('button', { name: 'Close' }).click();
   const priority = page.getByRole('region', { name: 'Lead priority' });
   const outcomeCard = await outcomes.boundingBox();
@@ -301,7 +308,8 @@ test('Executive overview filters and sorts aggregate reports without losing the 
   await drawer.getByRole('button', { name: 'Close' }).click();
   await leadSource.selectOption('');
   await reportingPeriod.selectOption('30');
-  assert.equal((await chartState()).type, 'bar');
+  assert.equal((await chartState()).type, 'line');
+  assert.equal((await chartState()).series[0].length, 30);
   assert.equal((await chartState()).animation, false);
   const groupedId = (await chartState()).id;
   await page.getByRole('combobox', { name: 'Lead source' }).selectOption({ label: 'Demo form' });
@@ -405,6 +413,12 @@ test('Embedded Home loads automatically, supports Refresh and Retry, and keeps l
           } };
       ` });
     }
+    // Sending is off in the packages. This test turns it on to keep the unfinished send steps covered.
+    if (url === widget + '/js/live-settings.js') {
+      const settings = await (await page.request.get(base + '/app/js/live-settings.js')).text();
+      assert.match(settings, /emailSendingEnabled = false/);
+      return route.fulfill({ contentType: 'text/javascript', body: settings.replace('emailSendingEnabled = false', 'emailSendingEnabled = true') });
+    }
     if (url === widget + '/js/data/mock.js') requestedMock++;
     if (url.startsWith(widget + '/')) return route.fulfill({ response: await page.request.get(base + '/app' + url.slice(widget.length)) });
     return route.abort();
@@ -440,7 +454,8 @@ test('Embedded Home loads automatically, supports Refresh and Retry, and keeps l
   assert.equal(await skeleton.isVisible(), false);
   await frame.getByRole('link', { name: 'Executive Overview', exact: true }).click();
   await frame.getByText(/2 leads in PH - Central CRM Leads/).waitFor();
-  assert.match(await embedded.evaluate(() => window.lastRequest.params.fields), /(?:,|^)Lead_Priority(?:,|$)/);
+  assert.match(await embedded.evaluate(() => window.lastRequest.params.fields), /(?:,|^)Lead_Priority,Product(?:,|$)/);
+  await frame.getByText('Zoho did not return the product field for this selection.', { exact: true }).waitFor();
   assert.equal(await embedded.evaluate(() => window.queryCount), 1);
   await frame.getByRole('link', { name: 'Daily Operations', exact: true }).click();
   await frame.getByRole('heading', { name: 'CRM handoff board' }).waitFor();
