@@ -214,6 +214,12 @@ test('Executive overview filters and sorts aggregate reports without losing the 
   await outcomes.getByRole('button', { name: 'Outcome · Sale Reported · 2' }).click();
   await drawer.getByText('2 matching leads').waitFor();
   await drawer.getByRole('button', { name: 'Close' }).click();
+  const vehicles = page.getByRole('region', { name: 'Leads by vehicle category' });
+  await vehicles.getByRole('button', { name: 'Vehicle category · Commercial Vehicles · 4' }).waitFor();
+  await vehicles.getByRole('button', { name: 'Vehicle category · Not classified · 2' }).click();
+  await drawer.getByText('2 matching leads').waitFor();
+  assert.match(await drawer.getByRole('region', { name: 'By product name' }).innerText(), /- Select Vehicle -/);
+  await drawer.getByRole('button', { name: 'Close' }).click();
   const priority = page.getByRole('region', { name: 'Lead priority' });
   const outcomeCard = await outcomes.boundingBox();
   const priorityCard = await priority.boundingBox();
@@ -440,7 +446,8 @@ test('Embedded Home loads automatically, supports Refresh and Retry, and keeps l
   assert.equal(await skeleton.isVisible(), false);
   await frame.getByRole('link', { name: 'Executive Overview', exact: true }).click();
   await frame.getByText(/2 leads in PH - Central CRM Leads/).waitFor();
-  assert.match(await embedded.evaluate(() => window.lastRequest.params.fields), /(?:,|^)Lead_Priority(?:,|$)/);
+  assert.match(await embedded.evaluate(() => window.lastRequest.params.fields), /(?:,|^)Lead_Priority,Product(?:,|$)/);
+  await frame.getByText('Zoho did not return the product field for this selection.', { exact: true }).waitFor();
   assert.equal(await embedded.evaluate(() => window.queryCount), 1);
   await frame.getByRole('link', { name: 'Daily Operations', exact: true }).click();
   await frame.getByRole('heading', { name: 'CRM handoff board' }).waitFor();

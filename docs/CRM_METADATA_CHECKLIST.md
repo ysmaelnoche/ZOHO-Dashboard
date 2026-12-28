@@ -28,8 +28,9 @@ Criteria pattern is `((1 AND 2) AND 3)`. Related Modules Criteria is disabled. T
 | `Full_Name` | Standard read-only Leads name field. Confirm the logged-in account can read it and that the widget name matches the CRM record. Blank or omitted values show **Name unavailable**. [Zoho Get Records](https://www.zoho.com/crm/developer/docs/api/v8/get-records.html) |
 | `Lead_Source` | Standard Leads field requested in the explicit V8 fields list. Confirm read visibility and nullable picklist values under the test account. [Zoho Fields Metadata](https://www.zoho.com/crm/developer/docs/api/v8/field-meta.html) |
 | `Lead_Priority` | Confirmed Leads picklist with Hot, Warm and Cold. Requested by Executive Overview. Check field visibility for the Executive test account. Blank is Unrated, omitted is Unavailable, and unexpected values appear as Other. |
+| `Product` | Single-line Leads text. Requested by Executive Overview only, to derive the vehicle category. Check field visibility for the Executive test account. |
 
-The approved view covers the Central CRM reporting population. An all-Philippines total including dealer-created leads needs a separately approved scope. Product Line reporting requires a verified classification.
+The approved view covers the Central CRM reporting population. An all-Philippines total including dealer-created leads needs a separately approved scope. Vehicle category uses the model list in `src/data/vehicle-category.ts`.
 
 ## Controlled production reconciliation on User’s Home
 
