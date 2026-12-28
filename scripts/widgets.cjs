@@ -12,13 +12,13 @@ const editions = {
   executive: { name: 'TVS-PH-Executive-Overview', modules: [
     'js/data/executive.js', 'js/data/vehicle-category.js', 'js/ui/executive.js', 'js/ui/executive-detail.js', 'js/ui/assignment-mix.js',
     'js/ui/executive-export.js', 'js/report/executive-workbook.js',
-    'assets/exceljs.js', 'assets/exceljs-license.txt', 'assets/tvs-report-logo.png',
+    'assets/exceljs.js', 'assets/exceljs-license.txt',
   ] },
 };
 const sharedAssets = [
   'styles/dashboard.css', 'styles/executive.css',
   'assets/chart.js', 'assets/chart-license.txt', 'assets/chart-color-license.txt',
-  'assets/manrope.woff2', 'assets/manrope-extended.woff2', 'assets/manrope-license.txt',
+  'assets/atkinson.woff2', 'assets/atkinson-extended.woff2', 'assets/atkinson-license.txt', 'assets/tvs-report-logo.png',
   'js/main.js', 'js/config.js', 'js/zoho.js', 'js/live-settings.js',
   'js/data/zoho.js', 'js/data/manila.js', 'js/data/mock.js',
   'js/ui/activity-chart.js', 'js/ui/common.js',

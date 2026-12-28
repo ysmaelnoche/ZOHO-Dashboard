@@ -1,6 +1,6 @@
 import { executiveDealerColumns, executiveStage } from '../data/executive.js';
 import type { DealerCounts, ExecutiveLead, ExecutiveReport } from '../data/executive.js';
-import { byId, escape } from './common.js';
+import { byId, escape, initials } from './common.js';
 import { ActivityChart } from './activity-chart.js';
 import { AssignmentMix } from './assignment-mix.js';
 import { ExecutiveDetail } from './executive-detail.js';
@@ -71,7 +71,7 @@ export class ExecutiveOverview {
   }
 
   private button(id: string, label: string, count: number) {
-    return '<button class="executive-drill-count" type="button" data-exec-drill="' + escape(id) +
+    return '<button class="executive-drill-count' + (count ? '' : ' zero') + '" type="button" data-exec-drill="' + escape(id) +
       '" aria-label="' + escape(label + ' · ' + formatCount(count)) + '">' + formatCount(count) + '</button>';
   }
 
@@ -106,10 +106,10 @@ export class ExecutiveOverview {
         '<div><dt>' + label + '</dt><dd><button type="button" class="executive-metric-button" data-exec-drill="' + id +
         '" aria-label="' + escape('View ' + label + ' · ' + formatCount(count)) + '"><strong>' + formatCount(count) +
         '</strong><span>View leads</span></button><span>' + escape(note) + '</span></dd></div>').join('') +
-        '</dl><p class="executive-context">' + context('Currently assigned', totals.assigned, row => row.metrics.assigned) +
-        ' currently assigned <span>·</span> ' + context('No dealer on record', totals.leads - totals.assigned, row => !row.metrics.assigned) +
-        ' with no dealer on record <span>·</span> ' + context('First update on record', totals.firstUpdates, row => row.metrics.updated) +
-        ' with a first update on record</p>';
+        '</dl><p class="executive-context executive-facts"><span>' + context('Currently assigned', totals.assigned, row => row.metrics.assigned) +
+        ' currently assigned</span> <span>' + context('No dealer on record', totals.leads - totals.assigned, row => !row.metrics.assigned) +
+        ' with no dealer on record</span> <span>' + context('First update on record', totals.firstUpdates, row => row.metrics.updated) +
+        ' with a first update on record</span></p>';
 
     this.renderVehicles(report);
     this.renderDealers();
@@ -147,7 +147,7 @@ export class ExecutiveOverview {
         '<div class="table-scroll" tabindex="0" role="region" aria-label="Dealer comparison table">' +
         '<table class="executive-dealer-table"><thead><tr>' + heading('contact', 'Dealer contact') +
         executiveDealerColumns.map(([key, label]) => heading(key, label)).join('') + '</tr></thead><tbody>' +
-        rows.map(row => '<tr><th scope="row">' + escape(row.contact.name) +
+        rows.map(row => '<tr><th scope="row" data-initials="' + escape(initials(row.contact.name)) + '">' + escape(row.contact.name) +
           ((names.get(row.contact.name) ?? 0) > 1 ? '<small>Contact …' + escape(row.contact.id.slice(-6)) + '</small>' : '') +
           '</th>' + executiveDealerColumns.map(([key, label]) => {
             const title = row.contact.name + ' · ' + label;
@@ -193,13 +193,14 @@ export class ExecutiveOverview {
   private distribution(groups: { label: string; count: number }[], rows: ExecutiveLead[], category: (row: ExecutiveLead) => string,
     dimension: string, showShare = true) {
     if (!rows.length) return '<p class="empty">No leads match this selection.</p>';
+    const largest = Math.max(1, ...groups.map(group => group.count));
     return '<dl class="executive-distribution">' + groups.map(({ label, count }) => {
       const title = dimension + ' · ' + label;
       const id = this.register(title, () => rows.filter(row => category(row) === label),
         { breakdown: dimension === 'Outcome' ? 'outcome' : dimension === 'Vehicle category' ? 'product' : undefined });
       return '<div><dt>' + escape(label) + '</dt><dd>' + this.button(id, title, count) +
         (showShare ? '<span class="executive-share">' + percent.format(count / rows.length) + '</span>' : '') +
-        '<span class="distribution-track" aria-hidden="true"><span style="--share:' +
+        '<span class="distribution-track" aria-hidden="true"><span' + (count === largest ? ' class="largest"' : '') + ' style="--share:' +
         count / rows.length * 100 + '%"></span></span></dd></div>';
     }).join('') + '</dl>';
   }

@@ -4,7 +4,9 @@ import { byId, escape } from './common.js';
 
 const countFormat = new Intl.NumberFormat('en-PH');
 const percentFormat = new Intl.NumberFormat('en-PH', { style: 'percent', maximumFractionDigits: 1 });
-const colors = ['#0a6158', '#416aa9', '#746397', '#397b8c', '#304c68', '#8598a5'];
+// Contacts are ranked by assigned leads, so the blue runs from most to fewest. Grey is everyone else.
+const colors = ['#0a3e7d', '#1f66b8', '#5b93d3', '#8db0df', '#b9d0ee', '#aab4c3'];
+const font = { family: "'Atkinson Hyperlegible Next', system-ui, sans-serif", size: 13 };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const animation = () => reducedMotion.matches ? false as const : { duration: 330, animateRotate: false, animateScale: true };
 
@@ -64,7 +66,7 @@ export class AssignmentMix {
     this.chart = new WidgetChart(context, {
       type: 'doughnut',
       data: { labels, datasets: [{
-        data, backgroundColor: colors, borderColor: '#f9fcfc', borderWidth: 2, hoverOffset: 3,
+        data, backgroundColor: colors, borderColor: '#f3f5f8', borderWidth: 2, hoverOffset: 3,
       }] },
       options: {
         cutout: '75%', responsive: true, maintainAspectRatio: false, animation: animation(),
@@ -73,7 +75,7 @@ export class AssignmentMix {
         },
         plugins: {
           legend: { display: false },
-          tooltip: { callbacks: { label: item => ' ' + countFormat.format(item.parsed) +
+          tooltip: { backgroundColor: '#13213c', padding: 12, cornerRadius: 12, titleFont: font, bodyFont: font, callbacks: { label: item => ' ' + countFormat.format(item.parsed) +
             (item.parsed === 1 ? ' lead · ' : ' leads · ') + percentFormat.format(item.parsed / this.total) } },
         },
       },

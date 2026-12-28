@@ -35,6 +35,8 @@ let loading = false;
 interface Pane {
   content: HTMLElement;
   skeleton: HTMLElement;
+  /** Controls outside the content that show and hide with it. */
+  actions?: HTMLElement;
   navigation: HTMLElement;
   links: HTMLAnchorElement[];
   selection?: string;
@@ -46,6 +48,11 @@ function createPane(kind: 'daily' | 'executive', content: string, render: Pane['
   const navigation = byId(kind + '-navigation');
   return { content: byId(content), skeleton: byId(kind + '-skeleton'), navigation,
     links: Array.from(navigation.querySelectorAll('a')), render };
+}
+
+function showContent(pane: Pane, visible: boolean) {
+  pane.content.hidden = !visible;
+  if (pane.actions) pane.actions.hidden = !visible;
 }
 
 async function loadDailyPane() {
@@ -64,7 +71,7 @@ async function loadExecutivePane() {
   ]);
   const board = new ExecutiveOverview(() => openLead, isDemo);
   const read = (id: string) => byId<HTMLInputElement>(id).value;
-  return createPane('executive', 'executive-content', ({ leads, policy, asOf }) => {
+  const pane = createPane('executive', 'executive-content', ({ leads, policy, asOf }) => {
     const mode = read('exec-period');
     const today = manilaDay(asOf);
     const month = byId<HTMLInputElement>('exec-month');
@@ -79,12 +86,14 @@ async function loadExecutivePane() {
     }
     const window = executiveWindow(asOf, mode, mode === 'month' ? month.value : start.value, end.value, leads);
     byId('exec-date-error').hidden = Boolean(window);
-    byId('executive-content').hidden = !window;
+    showContent(pane, Boolean(window));
     if (!window) return;
     const report = summarizeExecutive(leads, policy, asOf, window);
     board.render(report, source.selectedOptions[0]?.textContent ?? 'All sources');
     return report.totals.leads;
   });
+  pane.actions = byId('exec-export-actions');
+  return pane;
 }
 
 const edition = document.body.dataset.edition;
@@ -121,8 +130,8 @@ function render() {
   }
   if (!snapshot) return;
   const current = snapshot;
-  for (const pane of panes) pane.content.hidden = pane !== active ||
-    (pane === executivePane && !byId('exec-date-error').hidden);
+  for (const pane of panes) showContent(pane, pane === active &&
+    (pane !== executivePane || byId('exec-date-error').hidden));
   const selection = JSON.stringify([source.value, ...(active === executivePane && executiveFilters ?
     Array.from(executiveFilters.querySelectorAll('select,input'), item => (item as HTMLInputElement).value) : [period.value])]);
   if (selection !== active.selection) {
@@ -162,7 +171,7 @@ async function load() {
   snapshot = undefined;
   for (const pane of panes) {
     pane.selection = undefined;
-    pane.content.hidden = true;
+    showContent(pane, false);
   }
   syncSkeleton();
   updated.hidden = true;
@@ -191,7 +200,7 @@ async function load() {
     render();
   } catch (error) {
     snapshot = undefined;
-    for (const pane of panes) pane.content.hidden = true;
+    for (const pane of panes) showContent(pane, false);
     source.replaceChildren(new Option('All sources', ''));
     source.disabled = true;
     message.textContent = isDemo ? 'Could not load demo leads. Try again.' : 'Could not load leads from Zoho CRM. Try again.';
@@ -262,6 +271,7 @@ syncView();
 
 if (environment !== 'inactive') {
   banner.textContent = isDemo ? 'DEMO DATA' : 'LIVE · READ ONLY';
+  banner.classList.toggle('sample', isDemo);
   banner.hidden = false;
   void load();
 } else {

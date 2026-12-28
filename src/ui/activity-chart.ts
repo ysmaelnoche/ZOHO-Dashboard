@@ -6,10 +6,11 @@ export interface ActivityPoint {
   updates: number;
 }
 
+const font = { family: "'Atkinson Hyperlegible Next', system-ui, sans-serif", size: 13 };
 type Trend = 'line' | 'bar';
 const series = [
-  { key: 'created', label: 'New leads', stroke: '#66e4cb', fill: '#66e4cb29' },
-  { key: 'updates', label: 'First dealer updates', stroke: '#a7bdfd', fill: '#a7bdfd40' },
+  { key: 'created', label: 'New leads', stroke: '#0d50a0', fill: '#0d50a01a' },
+  { key: 'updates', label: 'First dealer updates', stroke: '#4a97d9', fill: '#4a97d91a' },
 ] as const;
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -21,7 +22,7 @@ const guide: Plugin<Trend> = {
     const { ctx, chartArea } = chart;
     ctx.save();
     ctx.beginPath();
-    ctx.strokeStyle = '#bfd9e582';
+    ctx.strokeStyle = '#8491a6';
     ctx.setLineDash([3, 4]);
     ctx.moveTo(point.element.x, chartArea.top);
     ctx.lineTo(point.element.x, chartArea.bottom);
@@ -95,17 +96,20 @@ export class ActivityChart {
       label: set.label,
       data: points.map(point => point[set.key]),
       borderColor: set.stroke,
-      backgroundColor: type === 'bar' && index === 0 ? set.stroke : set.fill,
-      borderWidth: type === 'line' ? 2.5 : 1,
+      backgroundColor: type === 'bar' ? set.stroke : set.fill,
+      borderWidth: type === 'line' ? 2.5 : 0,
       borderDash: index === 1 ? [5, 4] : [],
       fill: type === 'line' && index === 0,
       tension: 0,
       pointStyle: index === 0 ? 'circle' as const : 'rectRot' as const,
-      pointRadius: 2.5,
-      pointHoverRadius: 5,
+      pointRadius: index === 0 ? 4 : 5,
+      pointBorderColor: '#fff',
+      pointBorderWidth: 1.5,
+      pointHoverRadius: 7,
       pointBackgroundColor: set.stroke,
       borderRadius: 4,
-      maxBarThickness: 30,
+      maxBarThickness: 24,
+      categoryPercentage: .35,
     }));
     if (this.instance && this.type === type) {
       this.instance.data.labels = labels;
@@ -135,22 +139,22 @@ export class ActivityChart {
         plugins: {
           legend: { display: false },
           tooltip: {
-            backgroundColor: '#0d1a2b', borderColor: '#728ca5', borderWidth: 1, padding: 11,
-            usePointStyle: true, displayColors: true, bodyColor: '#f2f7fc', titleColor: '#f2f7fc',
+            backgroundColor: '#13213c', padding: 12, cornerRadius: 12,
+            usePointStyle: true, displayColors: true, bodyColor: '#fff', titleColor: '#fff', titleFont: font, bodyFont: font,
           },
         },
         scales: {
           x: {
-            grid: { display: false }, border: { color: '#6b829b' },
+            grid: { display: false }, border: { color: '#c9d2e0' },
             ticks: {
-              color: '#c6d5e3', maxRotation: 0, maxTicksLimit: 7, font: { size: 11 },
+              color: '#4d5a70', maxRotation: 0, maxTicksLimit: 7, font,
               callback(value) { return this.getLabelForValue(Number(value)).split(' – ')[0]; },
             },
           },
           y: {
             beginAtZero: true, suggestedMax: yMax, border: { display: false },
-            grid: { color: '#384c63' },
-            ticks: { color: '#c6d5e3', precision: 0, maxTicksLimit: 5, font: { size: 11 } },
+            grid: { color: '#e2e6ed' },
+            ticks: { color: '#4d5a70', precision: 0, maxTicksLimit: 5, font },
           },
         },
       },
